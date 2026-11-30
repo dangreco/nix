@@ -116,7 +116,7 @@ provider is the key under `providers` in `models.yml`:
 
 ```yaml
 priority: [personal/*, llm/claude-*, llm/gpt-*]
-exclude: [llm/claude-*-high]
+exclude: [llm/claude-opus-*]
 ```
 
 `priority` is most preferred first; a model takes the position of the first glob
@@ -154,7 +154,7 @@ added directly to live `config.yml` also survive activation. Managed plugins
 still require changing their Nix option to disable them.
 
 Fallback chains are composed from the **merged catalog**, including local
-providers as both sources and targets. The four proxy accounts remain distinct;
+providers as both sources and targets. The three proxy accounts remain distinct;
 each other provider name is treated as another account. The generator selects
 compatible alternatives using tiers, image support and declared context capacity.
 Unprofiled models use conservative `smart` ordering for fallbacks, but remain
@@ -260,7 +260,7 @@ the judge failed. If the default itself cannot be selected, the UI explicitly sa
 so and keeps the current model, leaving OMP's inference recovery available. If
 there are no usable chat credentials anywhere, routing cannot manufacture access.
 
-Inference failure is separate: `llm.nix` supplies baseline chains covering all four
+Inference failure is separate: `llm.nix` supplies baseline chains covering all three
 proxy accounts for every declared proxy chat model. `omp-sync-config` extends these
 with compatible local providers and creates chains for custom models as well.
 Same-tier replacements come first, then stronger, then weaker tiers when an account
@@ -269,7 +269,7 @@ context is preferred, and remaining ties go to the model declared first in the
 catalog: declare each family newest first, as `llm.nix` does. `priority` then
 reorders each generated chain and `exclude` removes models from it (see
 [Priority and exclusions](#priority-and-exclusions)). A smaller-window fallback can
-still require OMP compaction or be unusable for a very large conversation. The four
+still require OMP compaction or be unusable for a very large conversation. The three
 proxy accounts share one CLIProxyAPI endpoint: only a genuinely independent local
 provider can cover that proxy/tunnel outage. Explicit local chains take precedence,
 as described above.
@@ -304,7 +304,7 @@ input tokens even though Decisions generates zero output tokens.
 
 ## Capability and benchmark evidence
 
-Research snapshot: **2026-11-21**. `_router/profiles.json` contains all 44 chat-model
+Research snapshot: **2026-11-21**. `_router/profiles.json` contains all 34 chat-model
 profiles, exact numeric observations, units, run/setup notes, source URLs and
 benchmark definitions. It is a checked-in snapshot, not a live benchmark scraper.
 Model membership is dynamic; researched evidence and policy tiers are maintained
@@ -321,15 +321,13 @@ v4.1, v4.1.1 and v5.0.1 are not interchangeable.
 
 Proxy caveats:
 
-- Antigravity Claude `-high` variants have no independent measurements; base Claude
-  scores are not copied onto them.
 - Coding Plan maps `glm-5.2` and `glm-5.1` to GLM-5.3, and `glm-5-turbo` and `glm-4.7`
   to GLM-5.3-Flash. Their policy tiers follow the documented backend; original-name
   benchmarks are not attached to those aliases.
 - Exact Coding Plan mappings for `glm-5`, `glm-4.6`, `glm-4.5`, and `glm-4.5-air`
   remain unverified. Their tiers are provisional and their scores are omitted.
-- `codex-auto-review` has unresolved backend identity, and
-  `gemini-3.8-flash-tiered` has no directly attributable published scores.
+- `codex-auto-review` has unresolved backend identity and no directly attributable
+  published scores.
 - Research raised a near-term retirement warning for Opus 4.5 (2026-11-24).
   This change does not remove catalog entries; inference fallback covers a rejection.
 
@@ -350,8 +348,6 @@ Proxy caveats:
 | `claude-sonnet-4-6` | average | 3 sourced observations |
 | `claude-haiku-5-5` | dumb | 8 sourced observations |
 | `claude-haiku-4-5-20251001` | dumb | 6 sourced observations |
-| `claude-opus-5-5-high` | smart | No directly attributable numeric scores |
-| `claude-sonnet-5-5-high` | average | No directly attributable numeric scores |
 | `gpt-6.2-astra` | genius | 3 sourced observations |
 | `gpt-6.2-sol` | smart | 3 sourced observations |
 | `gpt-6.1-sol` | smart | 1 sourced observations |
@@ -363,14 +359,6 @@ Proxy caveats:
 | `gpt-5.6-terra` | average | 3 sourced observations |
 | `gpt-5.6-luna` | dumb | 2 sourced observations |
 | `codex-auto-review` | average | No directly attributable numeric scores |
-| `gemini-4-argon-high` | smart | 9 sourced observations |
-| `gemini-4-hydrogen-xhigh` | average | 7 sourced observations |
-| `gemini-4-neon-xhigh` | smart | 15 sourced observations |
-| `gemini-3.8-flash-high` | average | 7 sourced observations |
-| `gemini-3.8-flash-tiered` | average | No directly attributable numeric scores |
-| `gemini-3-flash` | average | 2 sourced observations |
-| `gemini-3.5-flash-lite` | dumb | 6 sourced observations |
-| `gemini-3.1-flash-lite` | dumb | 3 sourced observations |
 | `glm-5.3` | smart | 13 sourced observations |
 | `glm-5.3-flash` | average | 4 sourced observations |
 | `glm-5.2` | smart | Backend alias: glm-5.3 |
