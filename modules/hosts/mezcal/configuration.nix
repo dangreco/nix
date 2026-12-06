@@ -19,6 +19,9 @@ in
 
     my.profiles.desktop.enable = true;
 
+    # Keep the laptop awake on dock power even with the external display off.
+    services.logind.settings.Login.HandleLidSwitchExternalPower = "ignore";
+
     networking.hostName = "mezcal";
     nixpkgs.hostPlatform = "x86_64-linux";
     my.disk.device = "/dev/disk/by-id/nvme-KINGSTON_SNV3S1000G_50026B76878C3509";
