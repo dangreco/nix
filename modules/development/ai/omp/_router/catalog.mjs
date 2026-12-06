@@ -135,7 +135,6 @@ function accountOf(provider, id) {
   if (provider !== "llm") return `provider:${provider}`;
   if (id.startsWith("glm-")) return "llm:zai";
   if (id.startsWith("gpt-") || id === "codex-auto-review") return "llm:chatgpt";
-  if (id.startsWith("gemini-") || id.endsWith("-high")) return "llm:antigravity";
   if (id.startsWith("claude-")) return "llm:anthropic";
   return "llm:other";
 }

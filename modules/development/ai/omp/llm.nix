@@ -58,12 +58,6 @@ _: {
         // {
           supportsDisplay = true;
         };
-      # Antigravity's Claude "-high" ids take a token budget (max 64K).
-      budget = efforts "budget" [
-        "low"
-        "medium"
-        "high"
-      ];
       legacyBudget = efforts "budget" [
         "minimal"
         "low"
@@ -78,17 +72,6 @@ _: {
         "xhigh"
         "max"
       ];
-      geminiEfforts = efforts "effort" [
-        "minimal"
-        "low"
-        "medium"
-        "high"
-      ];
-      geminiHigh = efforts "effort" [
-        "low"
-        "medium"
-        "high"
-      ];
       # Coding Plan aliases retain their configured wire limits; profiles.json
       # distinguishes documented backend mappings from unresolved legacy aliases.
       glmEfforts = efforts "effort" [
@@ -102,7 +85,6 @@ _: {
       # Upstream accounts behind the proxy, and which one serves a model id.
       accounts = [
         "anthropic"
-        "antigravity"
         "chatgpt"
         "zai"
       ];
@@ -117,9 +99,6 @@ _: {
           "zai"
         else if lib.hasPrefix "gpt-" id || id == "codex-auto-review" then
           "chatgpt"
-        # Antigravity serves Gemini and the "-high" Claude ids.
-        else if lib.hasPrefix "gemini-" id || lib.hasSuffix "-high" id then
-          "antigravity"
         else if lib.hasPrefix "claude-" id then
           "anthropic"
         else
@@ -144,12 +123,10 @@ _: {
         sops.secrets.${cfg.apiKeySecret} = { };
 
         # All entries smoke-tested directly and through omp on 2026-11-21.
-        # Retirement-filtered catalog: 44 chat and 4 image models. Excludes announced
+        # Retirement-filtered catalog: 34 chat and 3 image models. Excludes announced
         # shutdowns through 2027-02-19, not mere "not sooner than" lifecycle dates.
         # Sonnet 4.5 retires 2026-11-30:
         # https://platform.claude.com/docs/en/about-claude/model-deprecations
-        # Antigravity's GPT-OSS 120B retires 2026-11-30:
-        # https://antigravity.google/docs/models/
         # GPT Image 1.5 / 2 API shutdowns: 2026-12-01 / 2027-02-10 (subscription
         # backend dates may differ): https://developers.openai.com/api/docs/deprecations
         # Roles below stay conservative; premium models are selectable too.
@@ -193,17 +170,6 @@ _: {
             ]) { })
             (claude "claude-haiku-5-5" "Claude Haiku 5.5" 1000000 128000 vision adaptive { })
             (claude "claude-haiku-4-5-20251001" "Claude Haiku 4.5" 200000 64000 vision legacyBudget { })
-            # Google AI / Antigravity quota.
-            (claude "claude-opus-5-5-high" "Claude Opus 5.5 (Antigravity)" 1000000 64000 vision budget { })
-            (claude "claude-sonnet-5-5-high" "Claude Sonnet 5.5 (Antigravity)" 1000000 64000 vision budget { })
-            (chat "gemini-4-argon-high" "Gemini 4 Argon" 1048576 65536 vision geminiHigh { })
-            (chat "gemini-4-hydrogen-xhigh" "Gemini 4 Hydrogen (XHigh)" 1048576 65536 vision geminiEfforts { })
-            (chat "gemini-4-neon-xhigh" "Gemini 4 Neon (XHigh)" 1048576 65536 vision geminiEfforts { })
-            (chat "gemini-3.8-flash-high" "Gemini 3.8 Flash" 1048576 65536 vision geminiHigh { })
-            (chat "gemini-3.8-flash-tiered" "Gemini 3.8 Flash (Tiered)" 1048576 65536 vision geminiHigh { })
-            (chat "gemini-3-flash" "Gemini 3 Flash" 1048576 65536 vision geminiEfforts { })
-            (chat "gemini-3.5-flash-lite" "Gemini 3.5 Flash Lite" 1048576 65535 vision geminiEfforts { })
-            (chat "gemini-3.1-flash-lite" "Gemini 3.1 Flash Lite" 1048576 65535 vision geminiEfforts { })
             # ChatGPT Plus, including all verified premium and review models.
             (gpt "gpt-6.2-astra" "GPT-6.2 Astra" 272000 128000 vision gptEfforts { })
             (gpt "gpt-6.2-sol" "GPT-6.2 Sol" 500000 128000 vision gptEfforts { })
@@ -236,25 +202,12 @@ _: {
             (image "gpt-image-2.5" "GPT Image 2.5")
             (image "gpt-image-2.5-flare" "GPT Image 2.5 Flare")
             (image "gpt-image-2.5-sunburst" "GPT Image 2.5 Sunburst")
-            # Omp 18.14.2: omit generate_image.image_size for Gemini. It forwards
-            # pixel dimensions, but this API requires 1K/2K/4K-style size values.
-            {
-              id = "gemini-3.1-flash-image";
-              name = "Gemini 3.1 Flash Image";
-              api = "google-generative-ai";
-              baseUrl = "https://llm.dangre.co/v1beta";
-              kind = "image";
-              reasoning = false;
-              input = vision;
-              contextWindow = 65536;
-              maxTokens = 65536;
-            }
           ];
         };
 
-        # Claude subscription carries the main work; small/background roles go to
-        # Gemini so titles and memory do not spend Claude quota. The advisor is a
-        # different model family on purpose. mkDefault: a user may re-point a role.
+        # Claude subscription carries the main work; Haiku handles small/background
+        # roles. The advisor is a different model family on purpose.
+        # mkDefault: a user may re-point a role.
         my.omp.settings.modelRoles = lib.mapAttrs (_: lib.mkDefault) {
           default = "llm/claude-opus-5-5:high";
           slow = "llm/claude-opus-5-5:xhigh";
@@ -264,8 +217,8 @@ _: {
           smol = "llm/claude-haiku-5-5:low";
           vision = "llm/claude-sonnet-5-5:medium";
           commit = "llm/claude-haiku-5-5:low";
-          tiny = "llm/gemini-3.1-flash-lite:minimal";
-          memory = "llm/gemini-3-flash:low";
+          tiny = "llm/claude-haiku-5-5:low";
+          memory = "llm/claude-haiku-5-5:low";
         };
 
         my.omp.settings.retry = {
@@ -274,7 +227,7 @@ _: {
           fallbackOn = lib.mkDefault "any";
         };
 
-        # Every chat model crosses all four upstream accounts. Prefer the same
+        # Every chat model crosses all three upstream accounts. Prefer the same
         # policy tier, then stronger tiers, then weaker tiers when an account has
         # no equivalent. Keep image support and prefer enough context; OMP owns
         # runtime capacity checks, cooldowns and retry/fallback restoration.
