@@ -19,6 +19,13 @@ const INTERFACE = "com.pais.Handy.Status1";
 const BAR_COUNT = 5;
 const BAR_MIN = 3;
 const BAR_RANGE = 12; // 3 + 12 * level => 3..15 px
+// St rounds box spacing to whole pixels, so the bars are placed by hand:
+// 3 px bars on a 5.5 px pitch (2.5 px gap), centred in a 26 x 18 px cell.
+const BAR_W = 3;
+const BAR_PITCH = 5.5;
+const BARS_W = 26;
+const BARS_H = 18;
+const BARS_X0 = (BARS_W - ((BAR_COUNT - 1) * BAR_PITCH + BAR_W)) / 2;
 
 // Show/hide (Global Constraints).
 const WIDTH_MS = 320;
@@ -33,6 +40,9 @@ const SWAP_SCALE_FROM = 0.6;
 // Error shake: translation_x keyframes over ~380 ms.
 const SHAKE_X = [-4, 4, -3, 2, 0];
 const SHAKE_STEP_MS = 76;
+
+const PILL_X = 2; // mockup's 2px left padding; the 3px right one is CSS
+const DIM_OPACITY = Math.round(0.55 * 255);
 
 const PHASE_CLASSES = ["recording", "transcribing", "done", "error"];
 
@@ -104,6 +114,12 @@ export default class DictationCapsule extends Extension {
     this._button?.destroy();
     this._button = null;
     this._capsule = null;
+    this._mic = null;
+    this._micOff = null;
+    this._check = null;
+    this._barsBox = null;
+    this._bars = null;
+    this._timer = null;
     this._model = null;
   }
 
@@ -126,10 +142,16 @@ export default class DictationCapsule extends Extension {
     this._capsule.set_pivot_point(0.5, 0.5);
     // FixedLayout keeps the pill at its natural size while the button's width
     // animates, so the pill is clipped rather than squeezed (label ellipsis).
+    // The viewport carries the mockup's 0 3px 0 2px padding (ButtonBox ignores
+    // CSS padding on the button itself). FixedLayout adds CSS padding to the
+    // preferred size but does not offset children, so left is the pill's x and
+    // right is CSS padding-right.
     const viewport = new St.Widget({
+      style_class: "dictation-viewport",
       layout_manager: new Clutter.FixedLayout(),
       y_align: Clutter.ActorAlign.CENTER,
     });
+    this._capsule.x = PILL_X;
     viewport.add_child(this._capsule);
     this._button.add_child(viewport);
 
@@ -150,8 +172,10 @@ export default class DictationCapsule extends Extension {
 
     // Mid: bars <-> check (done).
     const mid = this._stack({ y_align: Clutter.ActorAlign.CENTER });
-    this._barsBox = new St.BoxLayout({
-      style_class: "dictation-bars",
+    this._barsBox = new St.Widget({
+      layout_manager: new Clutter.FixedLayout(),
+      width: BARS_W,
+      height: BARS_H,
       x_align: Clutter.ActorAlign.CENTER,
       y_align: Clutter.ActorAlign.CENTER,
       x_expand: true,
@@ -160,9 +184,10 @@ export default class DictationCapsule extends Extension {
     for (let i = 0; i < BAR_COUNT; i++) {
       const bar = new St.Widget({
         style_class: "dictation-bar",
-        y_align: Clutter.ActorAlign.CENTER,
-        y_expand: true,
+        x: BARS_X0 + i * BAR_PITCH,
+        width: BAR_W,
       });
+      this._setBarHeight(bar, BAR_MIN);
       this._bars.push(bar);
       this._barsBox.add_child(bar);
     }
@@ -188,6 +213,11 @@ export default class DictationCapsule extends Extension {
     this._capsule.add_child(lead);
     this._capsule.add_child(mid);
     this._capsule.add_child(this._timer);
+  }
+
+  _setBarHeight(bar, height) {
+    bar.height = height;
+    bar.y = (BARS_H - height) / 2;
   }
 
   // Overlapping children in one cell, sized to the largest.
@@ -288,7 +318,7 @@ export default class DictationCapsule extends Extension {
     const from = this._button.width;
     this._button.width = -1;
     const [, natural] = this._button.get_preferred_width(-1);
-    this._button.width = from < 0 ? natural : from;
+    this._button.width = from;
 
     this._button.clip_to_allocation = true;
     this._button.ease({
@@ -321,11 +351,7 @@ export default class DictationCapsule extends Extension {
   _hide() {
     this._open = false;
     this._frame.stop();
-    this._shakeToken++;
-    this._capsule.remove_transition("translation_x");
-
-    // Pin the current width so it can animate to 0.
-    if (this._button.width < 0) this._button.width = this._button.get_width();
+    this._stopShake();
     this._button.clip_to_allocation = true;
     this._button.ease({
       width: 0,
@@ -353,7 +379,7 @@ export default class DictationCapsule extends Extension {
   // Back to the fresh recording look while unmapped, so the next take does not
   // cross-fade from the previous outcome's colour.
   _resetView() {
-    this._capsule.translation_x = 0;
+    this._stopShake();
     this._phase = Phase.RECORDING;
     for (const cls of PHASE_CLASSES) {
       if (cls === Phase.RECORDING) this._capsule.add_style_class_name(cls);
@@ -364,10 +390,12 @@ export default class DictationCapsule extends Extension {
     swapInit(this._check, false);
     swapInit(this._barsBox, true);
     for (const bar of this._bars) {
-      bar.height = BAR_MIN;
+      this._setBarHeight(bar, BAR_MIN);
       bar.translation_y = 0;
       bar.opacity = 255;
     }
+    this._timer.remove_all_transitions();
+    this._timer.opacity = 255;
     this._timer.text = "0:00";
   }
 
@@ -387,11 +415,11 @@ export default class DictationCapsule extends Extension {
       if (transcribing) {
         // Travelling dot wave (mockup driveBars "processing").
         const s = Math.sin(t * 7 - i * 0.9);
-        bar.height = BAR_MIN;
+        this._setBarHeight(bar, BAR_MIN);
         bar.translation_y = s * 3.2;
         bar.opacity = Math.round((0.55 + 0.45 * (0.5 + 0.5 * s)) * 255);
       } else {
-        bar.height = BAR_MIN + BAR_RANGE * levels[i];
+        this._setBarHeight(bar, BAR_MIN + BAR_RANGE * levels[i]);
         bar.translation_y = 0;
         bar.opacity = 255;
       }
@@ -413,14 +441,28 @@ export default class DictationCapsule extends Extension {
     swapTo(this._mic, !error);
     swapTo(this._check, done);
     swapTo(this._barsBox, !done && !error);
+    // Mockup: the timer dims to 55% while transcribing.
+    this._timer.ease({
+      opacity: phase === Phase.TRANSCRIBING ? DIM_OPACITY : 255,
+      duration: SWAP_FADE_MS,
+      mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+    });
 
     if (error && prev !== Phase.ERROR) this._shake();
+    else if (!error && prev === Phase.ERROR) this._stopShake();
+  }
+
+  // Cancel any shake in flight and put the pill back on centre. Clutter names
+  // the implicit transition after the property: "translation-x".
+  _stopShake() {
+    this._shakeToken++;
+    this._capsule.remove_transition("translation-x");
+    this._capsule.translation_x = 0;
   }
 
   _shake() {
-    const token = ++this._shakeToken;
-    this._capsule.remove_transition("translation_x");
-    this._capsule.translation_x = 0;
+    this._stopShake();
+    const token = this._shakeToken;
     const step = (i) => {
       if (token !== this._shakeToken || i >= SHAKE_X.length) return;
       this._capsule.ease({

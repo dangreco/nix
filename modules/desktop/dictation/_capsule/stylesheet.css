@@ -2,8 +2,11 @@
    cross-fades the background on class change via transition-duration. */
 
 .dictation-button {
-  padding: 0 3px 0 2px;
   margin: 0;
+}
+
+.dictation-viewport {
+  padding-right: 3px;
 }
 
 .dictation-capsule {
@@ -37,15 +40,7 @@
   icon-size: 16px;
 }
 
-.dictation-bars {
-  width: 26px;
-  height: 18px;
-  spacing: 2.5px;
-}
-
 .dictation-bar {
-  width: 3px;
-  height: 3px;
   border-radius: 2px;
   background-color: #ffffff;
 }
@@ -57,9 +52,4 @@
   font-feature-settings: "tnum";
   letter-spacing: 0.135px;
   color: #ffffff;
-  transition-duration: 200ms;
-}
-
-.dictation-capsule.transcribing .dictation-timer {
-  color: rgba(255, 255, 255, 0.55);
 }
