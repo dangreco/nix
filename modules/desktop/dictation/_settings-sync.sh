@@ -6,8 +6,11 @@
 #                           sets it to the jq program in the store)
 #        XDG_DATA_HOME      defaults to $HOME/.local/share
 #
-# A missing file is created; an unreadable/non-object file is moved to
-# settings_store.json.bak and replaced. The write is atomic (temp file + mv).
+# A missing file is created; a file that is not a JSON object (or whose
+# "settings" is not an object) is moved to settings_store.json.bak and
+# replaced. Any other failure (bad pinned file or program, unreadable store,
+# write error) exits non-zero and leaves the store untouched.
+# The write is atomic (temp file + mv).
 set -euo pipefail
 
 pinned=${1:?usage: handy-settings-sync <pinned.json>}
@@ -22,11 +25,19 @@ trap 'rm -f "$tmp"' EXIT
 
 merge() { jq --slurpfile pinned "$pinned" -f "$program" "$@"; }
 
+# Validate pinned file, program and temp-file writability before touching the store.
+merge <<<'{}' >"$tmp"
+
 if [ ! -e "$file" ]; then
-  merge <<<'{}' >"$tmp"
-elif ! merge "$file" >"$tmp" 2>/dev/null; then
+  : # $tmp already holds the pinned-only store
+elif [ ! -r "$file" ]; then
+  echo "handy-settings-sync: $file is not readable" >&2
+  exit 1
+elif jq -e 'type == "object" and ((.settings // {}) | type == "object")' "$file" >/dev/null 2>&1; then
+  merge "$file" >"$tmp"
+else
+  echo "handy-settings-sync: $file unusable, moved to $file.bak" >&2
   mv -f "$file" "$file.bak"
-  merge <<<'{}' >"$tmp"
 fi
 
 mv -f "$tmp" "$file"

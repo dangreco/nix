@@ -4,8 +4,9 @@
 # only current_binding is forced.
 .settings = (
   (.settings // {})
+  | .bindings = ((.bindings | objects) // {})
   | .bindings.transcribe = (
-      (.bindings.transcribe // {
+      ((.bindings.transcribe | objects) // {
         id: "transcribe",
         name: "Transcribe",
         description: "Converts your speech into text.",
