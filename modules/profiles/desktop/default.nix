@@ -26,6 +26,7 @@ _: {
             "podman"
             "zed"
             "omp"
+            "dictation"
             "android"
             "microcontrollers"
           ]
