@@ -98,12 +98,16 @@ in
             ExecStart = "${handy}/bin/handy --start-hidden --no-tray";
             Restart = "on-failure";
             RestartSec = 5;
+            # Deliberately minimal PATH. It must include `which`: Handy detects
+            # ydotool and wl-copy by running it. Features that are off today would
+            # also need wpctl/pactl (mute while recording), sh (hooks) and xdg-open.
             Environment = [
               "YDOTOOL_SOCKET=${osConfig.environment.variables.YDOTOOL_SOCKET}"
               "PATH=${
                 lib.makeBinPath [
                   pkgs.wl-clipboard
                   pkgs.ydotool
+                  pkgs.which
                 ]
               }"
             ];
