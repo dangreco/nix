@@ -1,6 +1,6 @@
 # OMP task routing
 
-Enabled for Dan and Work with `my.omp.router.enable = true`; requires OMP 19.1.0 or later.
+Disabled by default; enable per user with `my.omp.router.enable = true`. Requires OMP 19.1.0 or later.
 Like OMP itself, activation requires both host and user `my.omp.enable`. Disabled
 hosts do not evaluate fallback assertions or require OMP secret placeholders.
 The module appends `_router/index.ts` to the configured extensions without replacing
