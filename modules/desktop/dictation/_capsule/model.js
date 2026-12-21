@@ -60,7 +60,6 @@ export class CapsuleModel {
   }
 
   onBusState(state, nowMs, opts) {
-    this._touch(nowMs);
     const initial = opts?.initial === true;
     switch (state) {
       case "recording":
@@ -100,10 +99,11 @@ export class CapsuleModel {
         }
         break;
     }
+    // Seed after the transition: a clock seeded while hidden would be stale.
+    this._touch(nowMs);
   }
 
-  onNameVanished(nowMs) {
-    this._touch(nowMs);
+  onNameVanished() {
     this._hide();
   }
 
@@ -153,7 +153,7 @@ export class CapsuleModel {
   }
 
   _touch(nowMs) {
-    if (this._lastTick === null) this._lastTick = nowMs;
+    if (this._lastTick === null && this._phase !== Phase.HIDDEN) this._lastTick = nowMs;
   }
 
   _freeze(nowMs) {

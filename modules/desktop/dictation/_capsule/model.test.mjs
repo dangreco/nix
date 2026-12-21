@@ -157,6 +157,27 @@ describe("capsule model", () => {
     expect(n.bars.every((b) => b > 0 && b < 0.5)).toBe(true);
   });
 
+  test("bars_rise_gradually_without_hidden_ticks", () => {
+    // B: initial idle, no ticks, long gap, then a take.
+    const b = new CapsuleModel();
+    b.onBusState("idle", 0, { initial: true });
+    b.onBusState("recording", 300_000);
+    b.onLevels(Array(5).fill(1), 300_005);
+    b.tick(300_016);
+    expect(b.bars.every((v) => v > 0 && v < 0.5)).toBe(true);
+
+    // C: take hides on tick, idle arrives, nothing ticks, next take much later.
+    const c = new CapsuleModel();
+    c.onBusState("recording", 0);
+    c.onBusState("done", 10);
+    c.tick(1000);
+    c.onBusState("idle", 1010);
+    c.onBusState("recording", 60_000);
+    c.onLevels(Array(5).fill(1), 60_005);
+    c.tick(60_016);
+    expect(c.bars.every((v) => v > 0 && v < 0.5)).toBe(true);
+  });
+
   test("non_finite_levels_count_as_zero", () => {
     const m = new CapsuleModel();
     m.onBusState("recording", 0);
