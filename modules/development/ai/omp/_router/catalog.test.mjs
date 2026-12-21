@@ -7,7 +7,7 @@ const base = () => ({
   researchedAt: "2026-11-21", policy: "operator policy",
   benchmarks: { Bench: definition },
   models: {
-    "claude-opus-5-5": { tier: "smart", capabilities: "1M context", identityNote: "Anthropic id", sources: ["https://a.test"], benchmarks: [score("Bench", 70)] },
+    "opus": { tier: "smart", capabilities: "1M context", identityNote: "Anthropic id", sources: ["https://a.test"], benchmarks: [score("Bench", 70)] },
     "gpt-6.1-sol": { tier: "smart", capabilities: "400K context", identityNote: "OpenAI id", sources: [], benchmarks: [] },
   },
 });
@@ -15,10 +15,10 @@ const base = () => ({
 test("base ids become llm-qualified and other providers never inherit same-id evidence", () => {
   const input = base();
   const snapshot = structuredClone(input);
-  const merged = mergeProfiles(input, { models: { "proxy/claude-opus-5-5": { tier: "dumb" } } });
-  expect(Object.keys(merged.models)).toEqual(["llm/claude-opus-5-5", "llm/gpt-6.1-sol", "proxy/claude-opus-5-5"]);
-  expect(merged.models["llm/claude-opus-5-5"]).toEqual(snapshot.models["claude-opus-5-5"]);
-  const custom = merged.models["proxy/claude-opus-5-5"];
+  const merged = mergeProfiles(input, { models: { "proxy/opus": { tier: "dumb" } } });
+  expect(Object.keys(merged.models)).toEqual(["llm/opus", "llm/gpt-6.1-sol", "proxy/opus"]);
+  expect(merged.models["llm/opus"]).toEqual(snapshot.models["opus"]);
+  const custom = merged.models["proxy/opus"];
   expect(custom.tier).toBe("dumb");
   expect(custom.benchmarks).toEqual([]);
   expect(custom.sources).toEqual([]);
@@ -31,14 +31,14 @@ test("base ids become llm-qualified and other providers never inherit same-id ev
 test("absent or empty local routing only qualifies the base", () => {
   for (const local of [undefined, null, {}, { models: {}, benchmarks: {} }]) {
     const merged = mergeProfiles(base(), local);
-    expect(Object.keys(merged.models)).toEqual(["llm/claude-opus-5-5", "llm/gpt-6.1-sol"]);
+    expect(Object.keys(merged.models)).toEqual(["llm/opus", "llm/gpt-6.1-sol"]);
     expect(merged.benchmarks).toEqual({ Bench: definition });
   }
 });
 
 test("local tier override of a built-in keeps the remaining researched profile", () => {
-  const merged = mergeProfiles(base(), { models: { "llm/claude-opus-5-5": { tier: "genius" } } });
-  expect(merged.models["llm/claude-opus-5-5"]).toEqual({ ...base().models["claude-opus-5-5"], tier: "genius" });
+  const merged = mergeProfiles(base(), { models: { "llm/opus": { tier: "genius" } } });
+  expect(merged.models["llm/opus"]).toEqual({ ...base().models["opus"], tier: "genius" });
   const noteOnly = mergeProfiles(base(), { models: { "llm/gpt-6.1-sol": { identityNote: "Mine" } } });
   expect(noteOnly.models["llm/gpt-6.1-sol"]).toEqual({ ...base().models["gpt-6.1-sol"], identityNote: "Mine" });
 });
@@ -55,8 +55,8 @@ test("custom models carry tier, capabilities, sources and benchmark evidence wit
   const replaced = mergeProfiles(base(), { benchmarks: { Bench: { ...definition, caveat: "Mine" } } });
   expect(replaced.benchmarks.Bench.caveat).toBe("Mine");
   // Local scores replace the built-in list for that model only when provided.
-  const rescored = mergeProfiles(base(), { models: { "llm/claude-opus-5-5": { benchmarks: [score("Bench", 1)] } } });
-  expect(rescored.models["llm/claude-opus-5-5"].benchmarks).toEqual([score("Bench", 1)]);
+  const rescored = mergeProfiles(base(), { models: { "llm/opus": { benchmarks: [score("Bench", 1)] } } });
+  expect(rescored.models["llm/opus"].benchmarks).toEqual([score("Bench", 1)]);
 });
 
 test("invalid local routing throws", () => {
@@ -64,7 +64,7 @@ test("invalid local routing throws", () => {
     "text", [], { extra: 1 }, { models: [] }, { benchmarks: [] },
     { models: { noslash: { tier: "smart" } } }, { models: { "/id": { tier: "smart" } } }, { models: { "p/": { tier: "smart" } } },
     { models: { "p/x": null } }, { models: { "p/x": {} } }, { models: { "p/x": { tier: "godlike" } } },
-    { models: { "llm/claude-opus-5-5": { tier: "unclassified" } } },
+    { models: { "llm/opus": { tier: "unclassified" } } },
     { models: { "p/x": { tier: "smart", capabilities: "" } } }, { models: { "p/x": { tier: "smart", typo: 1 } } },
     { models: { "p/x": { tier: "smart", sources: "https://a.test" } } }, { models: { "p/x": { tier: "smart", sources: [1] } } },
     { models: { "p/x": { tier: "smart", benchmarks: {} } } },
@@ -109,9 +109,9 @@ const m = (id, extra = {}) => ({ id, input: vision, contextWindow: 200000, think
 const catalog = () => ({
   providers: {
     llm: { models: [
-      m("claude-opus-5-5", { contextWindow: 1000000 }),
-      m("claude-sonnet-5-5", { contextWindow: 1000000 }),
-      m("claude-haiku-5-5", { thinking: { efforts: ["low", "medium", "high"] } }),
+      m("opus", { contextWindow: 1000000 }),
+      m("sonnet", { contextWindow: 1000000 }),
+      m("haiku", { thinking: { efforts: ["low", "medium", "high"] } }),
       m("gpt-6.1-sol", { contextWindow: 400000 }),
       m("gpt-6.1-terra", { contextWindow: 400000, thinking: { efforts: ["low", "medium", "high"] } }),
       m("glm-5", { input: ["text"], thinking: { efforts: ["low", "high", "max"] } }),
@@ -121,7 +121,7 @@ const catalog = () => ({
   },
 });
 const tiersOf = {
-  "claude-opus-5-5": "smart", "claude-sonnet-5-5": "average", "claude-haiku-5-5": "dumb",
+  "opus": "smart", "sonnet": "average", "haiku": "dumb",
   "gpt-6.1-sol": "smart", "gpt-6.1-terra": "average", "glm-5": "average",
 };
 const profiles = (extra = {}) => ({ models: { ...Object.fromEntries(Object.entries(tiersOf).map(([id, tier]) => [`llm/${id}`, { tier }])), ...extra } });
@@ -143,8 +143,8 @@ test("three proxy accounts: every chat model reaches every other account, once, 
     const expected = ["anthropic", "chatgpt", "zai"].filter(a => a !== own && !(a === "zai" && source !== "llm/glm-5"));
     expect(ids.map(account).sort()).toEqual(expected.sort());
   }
-  expect(chains["llm/claude-opus-5-5"]).toEqual(["llm/gpt-6.1-sol:high"]);
-  expect(chains["llm/glm-5"]).toEqual(["llm/claude-sonnet-5-5:medium", "llm/gpt-6.1-terra:medium"]);
+  expect(chains["llm/opus"]).toEqual(["llm/gpt-6.1-sol:high"]);
+  expect(chains["llm/glm-5"]).toEqual(["llm/sonnet:medium", "llm/gpt-6.1-terra:medium"]);
 });
 
 test("same tier beats stronger, stronger beats weaker, weaker is the last resort", () => {
@@ -206,10 +206,10 @@ test("enough context is preferred and equal candidates go to the newest, declare
   // Catalogs list each family newest first: an equally short newer model beats an older, larger one.
   const newest = extendFallbackChains({ providers: {
     src: { models: [{ id: "a", contextWindow: 1050000 }] },
-    p: { models: [{ id: "claude-opus-5-5", contextWindow: 1000000 }, { id: "claude-opus-4-6", contextWindow: 1000000 }] },
+    p: { models: [{ id: "opus", contextWindow: 1000000 }, { id: "claude-opus-4-6", contextWindow: 1000000 }] },
     q: { models: [{ id: "gpt-6-luna", contextWindow: 272000 }, { id: "gpt-5.6-luna", contextWindow: 372000 }] },
   } }, { models: {} }, {});
-  expect(newest["src/a"]).toEqual(["p/claude-opus-5-5", "q/gpt-6-luna"]);
+  expect(newest["src/a"]).toEqual(["p/opus", "q/gpt-6-luna"]);
   const unknown = { providers: { src: { models: [{ id: "a" }] }, p: { models: [{ id: "b" }, { id: "a" }] } } };
   expect(extendFallbackChains(unknown, { models: {} }, {})["src/a"]).toEqual(["p/b"]);
 });
@@ -219,17 +219,17 @@ test("priority orders whole chains and excluded models are dropped and replaced"
   catalogue.providers.work = { models: [m("sol", { contextWindow: 1000000 })] };
   const ranked = {
     ...profiles(),
-    priority: ["work/*", "llm/claude-*", "llm/gpt-*", "llm/glm-*"],
-    exclude: ["llm/claude-opus-*"],
+    priority: ["work/*", "llm/sonnet", "llm/haiku", "llm/claude-*", "llm/gpt-*", "llm/glm-*"],
+    exclude: ["llm/opus", "llm/claude-opus-*"],
   };
-  const existing = { "llm/claude-opus-5-5": ["llm/claude-opus-4-6:high", "llm/gpt-6.1-sol:high"] };
+  const existing = { "llm/opus": ["llm/claude-opus-4-6:high", "llm/gpt-6.1-sol:high"] };
   const chains = extendFallbackChains(catalogue, ranked, existing);
   // The excluded Opus leaves; Sonnet covers Anthropic; work moves to the front.
-  expect(chains["llm/claude-opus-5-5"]).toEqual(["work/sol:high", "llm/gpt-6.1-sol:high"]);
-  expect(chains["work/sol"]).toEqual(["llm/claude-sonnet-5-5:medium", "llm/gpt-6.1-sol:high"]);
-  expect(Object.values(chains).flat().some(item => strip(item).startsWith("llm/claude-opus-"))).toBe(false);
+  expect(chains["llm/opus"]).toEqual(["work/sol:high", "llm/gpt-6.1-sol:high"]);
+  expect(chains["work/sol"]).toEqual(["llm/sonnet:medium", "llm/gpt-6.1-sol:high"]);
+  expect(Object.values(chains).flat().some(item => /^llm\/(opus$|claude-opus-)/.test(strip(item)))).toBe(false);
   // Without priority or exclusions, existing entries keep their order.
-  expect(extendFallbackChains(catalogue, profiles(), existing)["llm/claude-opus-5-5"].slice(0, 2)).toEqual(existing["llm/claude-opus-5-5"]);
+  expect(extendFallbackChains(catalogue, profiles(), existing)["llm/opus"].slice(0, 2)).toEqual(existing["llm/opus"]);
 });
 
 test("custom providers with minimal fields are sources and targets; no thinking suffix without efforts", () => {
@@ -238,12 +238,12 @@ test("custom providers with minimal fields are sources and targets; no thinking 
   const chains = extendFallbackChains(catalogue, profiles(), {});
   // Default input is text only, so image sources never target it.
   expect(Object.values(chains).flat().some(item => item.startsWith("proxy/"))).toBe(true);
-  expect(chains["llm/claude-opus-5-5"].some(item => item.startsWith("proxy/"))).toBe(false);
+  expect(chains["llm/opus"].some(item => item.startsWith("proxy/"))).toBe(false);
   expect(chains["llm/glm-5"].filter(item => item.startsWith("proxy/"))).toEqual(["proxy/m1"]);
   expect(chains["llm/glm-5"].at(-1)).toBe("proxy/m1");
   // Unclassified sources order as smart with unknown (0) context; one candidate per account.
   expect(chains["proxy/m1"]).toEqual([
-    "llm/claude-opus-5-5:high", "llm/gpt-6.1-sol:high", "llm/glm-5:low",
+    "llm/opus:high", "llm/gpt-6.1-sol:high", "llm/glm-5:low",
   ]);
   expect(chains["proxy/m2"]).toEqual(chains["proxy/m1"].map(item => item));
   // Same provider is one account: m1/m2/m3 never chain to each other.
@@ -253,18 +253,18 @@ test("custom providers with minimal fields are sources and targets; no thinking 
 
 test("existing chains keep order and unknown selectors; only uncovered accounts are appended", () => {
   const existing = {
-    "llm/claude-opus-5-5": ["llm/gpt-6.1-terra:low", "native/odd:high"],
+    "llm/opus": ["llm/gpt-6.1-terra:low", "native/odd:high"],
     "native/odd": ["x/y"],
     "llm/gpt-image-2": ["llm/gpt-6.1-sol"],
   };
   const snapshot = structuredClone(existing);
   const chains = extendFallbackChains(catalog(), profiles(), existing);
-  expect(chains["llm/claude-opus-5-5"]).toEqual(["llm/gpt-6.1-terra:low", "native/odd:high"]);
+  expect(chains["llm/opus"]).toEqual(["llm/gpt-6.1-terra:low", "native/odd:high"]);
   expect(chains["native/odd"]).toEqual(["x/y"]);
   expect(chains["llm/gpt-image-2"]).toEqual(["llm/gpt-6.1-sol"]);
   expect(existing).toEqual(snapshot);
   // A chain that already reaches every account is untouched; effort suffix is ignored when matching.
-  const full = { "llm/glm-5": ["llm/gpt-6.1-sol:max", "llm/claude-opus-5-5:low"] };
+  const full = { "llm/glm-5": ["llm/gpt-6.1-sol:max", "llm/opus:low"] };
   expect(extendFallbackChains(catalog(), profiles(), full)["llm/glm-5"]).toEqual(full["llm/glm-5"]);
   // A chain naming the source or duplicates is preserved verbatim and never extended with them.
   const odd = extendFallbackChains(catalog(), profiles(), { "llm/glm-5": ["llm/glm-5:low"] })["llm/glm-5"];

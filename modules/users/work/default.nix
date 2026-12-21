@@ -76,7 +76,6 @@ in
             ];
           };
           my.omp.settings.modelRoles.judge = lib.mkDefault "gemini-decisions/gemini-decision-1";
-          my.omp.router.enable = true;
 
           # Extra config from the sops-held git-credentials file and an unmanaged config.local.
           # useConfigOnly: outside a gitid-mapped directory git refuses to commit instead of

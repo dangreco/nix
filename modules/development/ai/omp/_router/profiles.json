@@ -126,9 +126,9 @@
       ],
       "tier": "genius"
     },
-    "claude-opus-5-5": {
+    "opus": {
       "capabilities": "1M context, 128K max output, adaptive thinking always on, default effort medium, $4/$20 per MTok, knowledge cutoff Jun 2026. Anthropic positions it as close to Fable 5.1 at lower cost for long-running agentic coding and knowledge work. Vision and computer use supported.",
-      "identityNote": "Anthropic API id, released 2026-09-22, Active, retirement not sooner than 2027-09-22. Anthropic's Table 8.1.A uses max effort, 5-trial average, Terminal-Bench 4.0 at xhigh. The Artificial Analysis run of Terminal-Bench 4.0 scored 59.6%, not 66.4%. Not the Antigravity variant.",
+      "identityNote": "Proxy alias for Anthropic API id claude-opus-5-5 (verified 2026-12-21), released 2026-09-22, Active, retirement not sooner than 2027-09-22. Anthropic's Table 8.1.A uses max effort, 5-trial average, Terminal-Bench 4.0 at xhigh. The Artificial Analysis run of Terminal-Bench 4.0 scored 59.6%, not 66.4%. Not the Antigravity variant.",
       "sources": [
         "https://platform.claude.com/docs/en/models/opus-5-5/overview.md",
         "https://www-cdn.anthropic.com/fc1b44717c85dc068bc6ba5024219938094694bd/Claude%20Opus%205.5%20System%20Card.pdf",
@@ -427,9 +427,9 @@
       ],
       "tier": "smart"
     },
-    "claude-sonnet-5-5": {
+    "sonnet": {
       "capabilities": "1M context, 128K output, adaptive thinking, default effort high on API and medium in apps, $2/$10 per MTok, cache reads $0.10. Anthropic positions it for well-scoped everyday coding, documents, and slides, with 30%+ speed gain over Sonnet 5.",
-      "identityNote": "Anthropic API id, released 2026-09-28, Active, retirement not sooner than 2027-09-28. Scores are from the Anthropic Sonnet 5.5 comparison table; the FrontierCode row lists two effort levels. Anthropic says Opus 5.5 remains stronger on complex open-ended work.",
+      "identityNote": "Proxy alias for Anthropic API id claude-sonnet-5-5 (verified 2026-12-21), released 2026-09-28, Active, retirement not sooner than 2027-09-28. Scores are from the Anthropic Sonnet 5.5 comparison table; the FrontierCode row lists two effort levels. Anthropic says Opus 5.5 remains stronger on complex open-ended work.",
       "sources": [
         "https://www.anthropic.com/claude-sonnet-5-5",
         "https://platform.claude.com/docs/en/about-claude/model-deprecations",
@@ -603,9 +603,9 @@
       ],
       "tier": "average"
     },
-    "claude-haiku-5-5": {
+    "haiku": {
       "capabilities": "1M context, 128K output, adaptive thinking with effort (default medium), fastest model in the 5.5 family. $0.10/$0.50 up to 100k prompt tokens, $0.50/$2.50 above. Recommended for classification, extraction, summaries, compaction, subagents, and browser use.",
-      "identityNote": "Anthropic API id, released 2026-10-07, Active, retirement not sooner than 2027-10-07. Anthropic itself positions it below Sonnet/Opus for complex agentic coding (Terminal-Bench 4.0 39.2%). Artificial Analysis Intelligence Index 43.",
+      "identityNote": "Proxy alias for Anthropic API id claude-haiku-5-5 (verified 2026-12-21), released 2026-10-07, Active, retirement not sooner than 2027-10-07. Anthropic itself positions it below Sonnet/Opus for complex agentic coding (Terminal-Bench 4.0 39.2%). Artificial Analysis Intelligence Index 43.",
       "sources": [
         "https://www.anthropic.com/claude-haiku-5-5",
         "https://platform.claude.com/docs/en/models/haiku-5-5/overview",
