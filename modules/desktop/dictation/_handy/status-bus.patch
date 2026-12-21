@@ -11,14 +11,14 @@ index b0612f7..d44dcb6 100644
  
  [[package]]
 diff --git a/src-tauri/Cargo.toml b/src-tauri/Cargo.toml
-index 241ad73..74839fe 100644
+index 241ad73..35a5c6e 100644
 --- a/src-tauri/Cargo.toml
 +++ b/src-tauri/Cargo.toml
 @@ -184,6 +184,8 @@ gtk-layer-shell = { version = "0.8", features = ["v0_6"] }
  # version against the release that introduced damage-based compositing.
  webkit2gtk-sys = "2.0"
  gtk = "0.18"
-+# Publishes dictation state on the session bus (already in the tree via tauri/ashpd).
++# Publishes dictation state on the session bus (already in the tree via tauri-plugin-opener and tauri-plugin-single-instance).
 +zbus = "5"
  transcribe-cpp = { version = "0.6.0", default-features = false, features = [
    "dynamic-backends",
@@ -72,10 +72,10 @@ index 5e0c72d..600c7aa 100644
      // guard a hidden overlay's WebKit subprocess still
 diff --git a/src-tauri/src/status_bus.rs b/src-tauri/src/status_bus.rs
 new file mode 100644
-index 0000000..a3297d9
+index 0000000..ee8b447
 --- /dev/null
 +++ b/src-tauri/src/status_bus.rs
-@@ -0,0 +1,222 @@
+@@ -0,0 +1,266 @@
 +//! Publishes the dictation state on the session bus so desktop shells can
 +//! follow along (`com.pais.Handy.Status`). Linux only; elsewhere every
 +//! function is a no-op.
@@ -106,16 +106,18 @@ index 0000000..a3297d9
 +        }
 +    }
 +
-+    #[cfg(target_os = "linux")]
-+    fn from_u8(v: u8) -> BusState {
-+        match v {
-+            1 => BusState::Recording,
-+            2 => BusState::Transcribing,
-+            3 => BusState::Done,
-+            4 => BusState::Error,
-+            5 => BusState::Cancelled,
-+            _ => BusState::Idle,
-+        }
++}
++
++/// Whether the bus may move from `cur` to `next`. Several threads report
++/// events for one take in no fixed order, so a stale event must not undo a
++/// later one: `Stopped` only follows a recording (an outcome that raced ahead
++/// of it stays), and a cancel only interrupts work in flight.
++#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
++fn transition_allowed(cur: BusState, next: BusState) -> bool {
++    match next {
++        BusState::Transcribing => cur == BusState::Recording,
++        BusState::Cancelled => matches!(cur, BusState::Recording | BusState::Transcribing),
++        BusState::Idle | BusState::Recording | BusState::Done | BusState::Error => true,
 +    }
 +}
 +
@@ -138,7 +140,7 @@ index 0000000..a3297d9
 +
 +/// Minimum spacing between `Levels` signals (~30 Hz).
 +#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
-+const LEVELS_INTERVAL_MS: u64 = 33;
++const LEVELS_INTERVAL_MS: u64 = 25;
 +
 +#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 +fn should_emit(last_ms: u64, now_ms: u64) -> bool {
@@ -150,9 +152,9 @@ index 0000000..a3297d9
 +    use super::*;
 +    use log::{debug, warn};
 +    use std::collections::HashMap;
-+    use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
-+    use std::sync::OnceLock;
-+    use std::time::{SystemTime, UNIX_EPOCH};
++    use std::sync::atomic::{AtomicU64, Ordering};
++    use std::sync::{Mutex, MutexGuard, OnceLock};
++    use std::time::Instant;
 +    use zbus::blocking::{connection, Connection};
 +    use zbus::zvariant::Value;
 +
@@ -160,10 +162,24 @@ index 0000000..a3297d9
 +    const PATH: &str = "/com/pais/Handy/Status";
 +    const IFACE: &str = "com.pais.Handy.Status1";
 +
-+    static STATE: AtomicU8 = AtomicU8::new(0);
-+    static LOCKED: AtomicBool = AtomicBool::new(false);
++    struct Published {
++        state: BusState,
++        locked: bool,
++    }
++
++    /// The published values. Held across each update *and* its signal, so
++    /// the property and the last `PropertiesChanged` always agree.
++    static PUBLISHED: Mutex<Published> = Mutex::new(Published {
++        state: BusState::Idle,
++        locked: false,
++    });
 +    static LAST_LEVELS_MS: AtomicU64 = AtomicU64::new(0);
++    static EPOCH: OnceLock<Instant> = OnceLock::new();
 +    static CONNECTION: OnceLock<Connection> = OnceLock::new();
++
++    fn published() -> MutexGuard<'static, Published> {
++        PUBLISHED.lock().unwrap_or_else(|e| e.into_inner())
++    }
 +
 +    struct Status;
 +
@@ -171,12 +187,12 @@ index 0000000..a3297d9
 +    impl Status {
 +        #[zbus(property)]
 +        fn state(&self) -> &'static str {
-+            BusState::from_u8(STATE.load(Ordering::Relaxed)).as_str()
++            published().state.as_str()
 +        }
 +
 +        #[zbus(property)]
 +        fn locked(&self) -> bool {
-+            LOCKED.load(Ordering::Relaxed)
++            published().locked
 +        }
 +
 +        #[zbus(signal)]
@@ -211,24 +227,23 @@ index 0000000..a3297d9
 +        }
 +    }
 +
-+    pub fn current() -> BusState {
-+        BusState::from_u8(STATE.load(Ordering::Relaxed))
-+    }
-+
 +    pub fn set_state(state: BusState) {
-+        let code = state as u8;
-+        if STATE.swap(code, Ordering::Relaxed) == code {
++        let mut p = published();
++        if p.state == state || !transition_allowed(p.state, state) {
 +            return;
 +        }
++        p.state = state;
 +        if let Some(conn) = CONNECTION.get() {
 +            notify_changed(conn, "State", Value::from(state.as_str()));
 +        }
 +    }
 +
 +    pub fn set_locked(locked: bool) {
-+        if LOCKED.swap(locked, Ordering::Relaxed) == locked {
++        let mut p = published();
++        if p.locked == locked {
 +            return;
 +        }
++        p.locked = locked;
 +        if let Some(conn) = CONNECTION.get() {
 +            notify_changed(conn, "Locked", Value::from(locked));
 +        }
@@ -236,14 +251,13 @@ index 0000000..a3297d9
 +
 +    pub fn levels(levels: &[f32]) {
 +        let Some(conn) = CONNECTION.get() else { return };
-+        if current() != BusState::Recording {
-+            return;
-+        }
-+        let now = SystemTime::now()
-+            .duration_since(UNIX_EPOCH)
-+            .unwrap_or_default()
-+            .as_millis() as u64;
-+        if !should_emit(LAST_LEVELS_MS.load(Ordering::Relaxed), now) {
++        let now = EPOCH.get_or_init(Instant::now).elapsed().as_millis() as u64;
++        // Recorded last, so a signal can never follow a state change away
++        // from Recording.
++        let p = published();
++        if p.state != BusState::Recording
++            || !should_emit(LAST_LEVELS_MS.load(Ordering::Relaxed), now)
++        {
 +            return;
 +        }
 +        LAST_LEVELS_MS.store(now, Ordering::Relaxed);
@@ -251,18 +265,15 @@ index 0000000..a3297d9
 +        if let Err(e) = conn.emit_signal(None::<&str>, PATH, IFACE, "Levels", &values) {
 +            debug!("status bus: Levels failed: {e}");
 +        }
++        drop(p);
 +    }
 +}
 +
 +#[cfg(target_os = "linux")]
-+pub use imp::{current, levels, set_locked, set_state, start};
++pub use imp::{levels, set_locked, set_state, start};
 +
 +#[cfg(not(target_os = "linux"))]
 +pub fn start(_app: &AppHandle) {}
-+#[cfg(not(target_os = "linux"))]
-+pub fn current() -> BusState {
-+    BusState::Idle
-+}
 +#[cfg(not(target_os = "linux"))]
 +pub fn set_state(_state: BusState) {}
 +#[cfg(not(target_os = "linux"))]
@@ -295,7 +306,40 @@ index 0000000..a3297d9
 +    #[test]
 +    fn levels_throttle() {
 +        assert!(!should_emit(0, 20));
-+        assert!(should_emit(0, 33));
++        assert!(should_emit(0, 25));
++    }
++
++    #[test]
++    fn stopped_never_overwrites_an_outcome() {
++        for cur in [BusState::Done, BusState::Error, BusState::Cancelled, BusState::Idle] {
++            assert!(!transition_allowed(cur, BusState::Transcribing), "{cur:?}");
++        }
++        assert!(transition_allowed(BusState::Recording, BusState::Transcribing));
++    }
++
++    #[test]
++    fn outcomes_and_new_takes_always_apply() {
++        for cur in [
++            BusState::Idle,
++            BusState::Recording,
++            BusState::Transcribing,
++            BusState::Done,
++            BusState::Error,
++            BusState::Cancelled,
++        ] {
++            for next in [BusState::Recording, BusState::Done, BusState::Error] {
++                assert!(transition_allowed(cur, next), "{cur:?} -> {next:?}");
++            }
++        }
++    }
++
++    #[test]
++    fn cancel_only_interrupts_work_in_flight() {
++        assert!(transition_allowed(BusState::Recording, BusState::Cancelled));
++        assert!(transition_allowed(BusState::Transcribing, BusState::Cancelled));
++        for cur in [BusState::Idle, BusState::Done, BusState::Error, BusState::Cancelled] {
++            assert!(!transition_allowed(cur, BusState::Cancelled), "{cur:?}");
++        }
 +    }
 +}
 diff --git a/src-tauri/src/transcription_coordinator.rs b/src-tauri/src/transcription_coordinator.rs
@@ -316,19 +360,15 @@ index b557fad..2a31664 100644
          warn!("Failed to emit recording state {phase:?}: {e}");
      }
 diff --git a/src-tauri/src/utils.rs b/src-tauri/src/utils.rs
-index 180ff6f..2b44fcc 100644
+index 180ff6f..7c082eb 100644
 --- a/src-tauri/src/utils.rs
 +++ b/src-tauri/src/utils.rs
-@@ -221,6 +221,13 @@ unsafe fn process_integrity_level(
+@@ -221,6 +221,9 @@ unsafe fn process_integrity_level(
  pub fn cancel_current_operation(app: &AppHandle) {
      info!("Initiating operation cancellation...");
  
-+    if matches!(
-+        crate::status_bus::current(),
-+        crate::status_bus::BusState::Recording | crate::status_bus::BusState::Transcribing
-+    ) {
-+        crate::status_bus::set_state(crate::status_bus::BusState::Cancelled);
-+    }
++    // Only takes effect while recording or transcribing.
++    crate::status_bus::set_state(crate::status_bus::BusState::Cancelled);
 +
      // Unregister the cancel shortcut asynchronously
      shortcut::unregister_cancel_shortcut(app);
