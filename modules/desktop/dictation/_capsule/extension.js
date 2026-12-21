@@ -233,9 +233,9 @@ export default class DictationCapsule extends Extension {
     const container = this._button.container;
     const box = Main.panel._rightBox;
     if (container.get_parent() !== box) return;
-    const index = this._panelIndex();
-    box.remove_child(container);
-    box.insert_child_at_index(container, index);
+    // Reorder in place: remove_child would stop the open/close transitions
+    // (and skip their onComplete), leaving the pill half open or closed.
+    box.set_child_at_index(container, this._panelIndex());
   }
 
   _setBarHeight(bar, height) {

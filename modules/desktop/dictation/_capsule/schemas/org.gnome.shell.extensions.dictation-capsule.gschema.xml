@@ -7,7 +7,7 @@
       <description>Insert the capsule immediately left of the system menu (Wi-Fi, volume, power). When off, "position" decides.</description>
     </key>
     <key name="position" type="i">
-      <range min="0"/>
+      <range min="0" max="20"/>
       <default>0</default>
       <summary>Index in the right side of the top bar</summary>
       <description>Position of the capsule among the items on the right side of the top bar, counted from the left. Used only when "follow-system-menu" is off; values past the last item put it at the far right.</description>
