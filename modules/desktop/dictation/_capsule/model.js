@@ -115,7 +115,10 @@ export class CapsuleModel {
       const start = Math.floor((i * n) / BAR_COUNT);
       const end = Math.max(start + 1, Math.floor(((i + 1) * n) / BAR_COUNT));
       let sum = 0;
-      for (let j = start; j < end; j++) sum += levels[j];
+      for (let j = start; j < end; j++) {
+        const x = levels[j];
+        if (Number.isFinite(x)) sum += x;
+      }
       const v = sum / (end - start);
       this._targets[i] = v < 0 ? 0 : v > 1 ? 1 : v;
     }
@@ -129,6 +132,13 @@ export class CapsuleModel {
       nowMs - this._transcribeStart > Timing.TRANSCRIBE_WATCHDOG_MS
     ) {
       this._hide();
+    }
+
+    // Not showing: drop the clock so the next take reseeds it instead of
+    // smoothing over the whole idle gap.
+    if (this._phase === Phase.HIDDEN) {
+      this._lastTick = null;
+      return;
     }
 
     const dt = this._lastTick === null ? 0 : Math.max(0, nowMs - this._lastTick);
@@ -158,7 +168,8 @@ export class CapsuleModel {
   _hide() {
     this._phase = Phase.HIDDEN;
     this._hideAt = null;
-    this._targets.fill(0);
+    this._lastTick = null;
+    this._clearTargets();
     this._bars.fill(0);
   }
 }

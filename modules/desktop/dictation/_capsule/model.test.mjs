@@ -134,6 +134,40 @@ describe("capsule model", () => {
     expect(s.bars.every((b) => b > 0.99)).toBe(true);
   });
 
+  test("bars_rise_gradually_after_idle_gap", () => {
+    // Hidden ticking, then a take: the gap must not count as smoothing time.
+    const m = new CapsuleModel();
+    m.tick(0);
+    m.tick(16);
+    m.onBusState("recording", 10_000);
+    m.onLevels(Array(5).fill(1), 10_005);
+    m.tick(10_016);
+    expect(m.bars.every((b) => b > 0 && b < 0.5)).toBe(true);
+
+    // Same after a completed take that hid.
+    const n = new CapsuleModel();
+    n.onBusState("recording", 0);
+    n.onLevels(Array(5).fill(1), 0);
+    n.tick(16);
+    n.onBusState("done", 20);
+    n.tick(1000);
+    n.onBusState("recording", 50_000);
+    n.onLevels(Array(5).fill(1), 50_005);
+    n.tick(50_016);
+    expect(n.bars.every((b) => b > 0 && b < 0.5)).toBe(true);
+  });
+
+  test("non_finite_levels_count_as_zero", () => {
+    const m = new CapsuleModel();
+    m.onBusState("recording", 0);
+    m.onLevels([NaN, NaN, Infinity, 1, 1], 0);
+    m.tick(1000);
+    expect(m.bars.every(Number.isFinite)).toBe(true);
+    m.onLevels(Array(5).fill(1), 1000);
+    m.tick(2000);
+    expect(m.bars.every((b) => b > 0.99)).toBe(true);
+  });
+
   test("levels_ignored_outside_recording", () => {
     const m = new CapsuleModel();
     m.onBusState("recording", 0);
