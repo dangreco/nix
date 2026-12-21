@@ -3,5 +3,6 @@
   "name": "Dictation Capsule",
   "description": "Top bar capsule showing the state of Handy speech-to-text dictation (recording, transcribing, done, error).",
   "shell-version": ["50"],
+  "settings-schema": "org.gnome.shell.extensions.dictation-capsule",
   "version": 1
 }

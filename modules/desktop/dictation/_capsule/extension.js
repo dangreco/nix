@@ -33,7 +33,7 @@ const FADE_MS = 180;
 const FADE_DELAY_MS = 60;
 const SCALE_MS = 360;
 const SCALE_FROM = 0.7;
-// Icon / bars <-> check swap.
+// Bars <-> check / muted mic swap.
 const SWAP_FADE_MS = 200;
 const SWAP_SCALE_MS = 260;
 const SWAP_SCALE_FROM = 0.6;
@@ -79,12 +79,12 @@ export default class DictationCapsule extends Extension {
     this._proxyCancellable = null;
     this._proxySignals = [];
 
+    this._settings = this.getSettings();
     this._buildUi();
-    // Immediately left of the system menu, whatever other extensions add.
-    const box = Main.panel._rightBox;
-    const qs = Main.panel.statusArea.quickSettings?.container;
-    const i = qs ? box.get_children().indexOf(qs) : -1;
-    Main.panel.addToStatusArea(this.uuid, this._button, Math.max(0, i), "right");
+    Main.panel.addToStatusArea(this.uuid, this._button, this._panelIndex(), "right");
+    this._settingsIds = ["follow-system-menu", "position"].map((key) =>
+      this._settings.connect(`changed::${key}`, () => this._movePanelButton()),
+    );
 
     // Drives the model and the bars; runs only while the capsule is showing.
     this._frame = new Clutter.Timeline({
@@ -108,6 +108,10 @@ export default class DictationCapsule extends Extension {
     this._watchId = 0;
     this._dropProxy();
 
+    for (const id of this._settingsIds ?? []) this._settings.disconnect(id);
+    this._settingsIds = null;
+    this._settings = null;
+
     if (this._frame) {
       this._frame.stop();
       this._frame.disconnect(this._frameId);
@@ -118,7 +122,6 @@ export default class DictationCapsule extends Extension {
     this._button?.destroy();
     this._button = null;
     this._capsule = null;
-    this._mic = null;
     this._micOff = null;
     this._check = null;
     this._barsBox = null;
@@ -159,22 +162,8 @@ export default class DictationCapsule extends Extension {
     viewport.add_child(this._capsule);
     this._button.add_child(viewport);
 
-    // Lead: mic <-> muted mic (error).
-    const lead = this._stack({ y_align: Clutter.ActorAlign.CENTER });
-    this._mic = new St.Icon({
-      icon_name: "audio-input-microphone-symbolic",
-      style_class: "dictation-icon",
-    });
-    this._micOff = new St.Icon({
-      icon_name: "microphone-disabled-symbolic",
-      style_class: "dictation-icon",
-    });
-    swapInit(this._mic, true);
-    swapInit(this._micOff, false);
-    lead.add_child(this._mic);
-    lead.add_child(this._micOff);
-
-    // Mid: bars <-> check (done).
+    // Bars slot: bars (recording / transcribing) <-> check (done) <-> muted
+    // mic (error). GNOME's own privacy indicator already shows the live mic.
     const mid = this._stack({ y_align: Clutter.ActorAlign.CENTER });
     this._barsBox = new St.Widget({
       layout_manager: new Clutter.FixedLayout(),
@@ -202,10 +191,19 @@ export default class DictationCapsule extends Extension {
       y_align: Clutter.ActorAlign.CENTER,
       x_expand: true,
     });
+    this._micOff = new St.Icon({
+      icon_name: "microphone-disabled-symbolic",
+      style_class: "dictation-icon",
+      x_align: Clutter.ActorAlign.CENTER,
+      y_align: Clutter.ActorAlign.CENTER,
+      x_expand: true,
+    });
     this._barsBox.set_pivot_point(0.5, 0.5);
     swapInit(this._check, false);
+    swapInit(this._micOff, false);
     mid.add_child(this._barsBox);
     mid.add_child(this._check);
+    mid.add_child(this._micOff);
 
     this._timer = new St.Label({
       style_class: "dictation-timer",
@@ -214,9 +212,30 @@ export default class DictationCapsule extends Extension {
       y_align: Clutter.ActorAlign.CENTER,
     });
 
-    this._capsule.add_child(lead);
     this._capsule.add_child(mid);
     this._capsule.add_child(this._timer);
+  }
+
+  // Index in the panel's right box for the button, computed without the button
+  // itself so it works both for the first insert and for a live move.
+  _panelIndex() {
+    const box = Main.panel._rightBox;
+    const others = box.get_children().filter((c) => c !== this._button.container);
+    if (this._settings.get_boolean("follow-system-menu")) {
+      // Immediately left of the system menu, whatever other extensions add.
+      const qs = Main.panel.statusArea.quickSettings?.container;
+      return Math.max(0, others.indexOf(qs));
+    }
+    return Math.min(Math.max(0, this._settings.get_int("position")), others.length);
+  }
+
+  _movePanelButton() {
+    const container = this._button.container;
+    const box = Main.panel._rightBox;
+    if (container.get_parent() !== box) return;
+    const index = this._panelIndex();
+    box.remove_child(container);
+    box.insert_child_at_index(container, index);
   }
 
   _setBarHeight(bar, height) {
@@ -389,7 +408,6 @@ export default class DictationCapsule extends Extension {
       if (cls === Phase.RECORDING) this._capsule.add_style_class_name(cls);
       else this._capsule.remove_style_class_name(cls);
     }
-    swapInit(this._mic, true);
     swapInit(this._micOff, false);
     swapInit(this._check, false);
     swapInit(this._barsBox, true);
@@ -442,7 +460,6 @@ export default class DictationCapsule extends Extension {
     const error = phase === Phase.ERROR;
     const done = phase === Phase.DONE;
     swapTo(this._micOff, error);
-    swapTo(this._mic, !error);
     swapTo(this._check, done);
     swapTo(this._barsBox, !done && !error);
     // Mockup: the timer dims to 55% while transcribing.

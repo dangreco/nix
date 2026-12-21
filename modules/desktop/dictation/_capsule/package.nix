@@ -1,4 +1,8 @@
-{ lib, stdenvNoCC }:
+{
+  lib,
+  stdenvNoCC,
+  glib,
+}:
 let
   uuid = "dictation-capsule@dangre.co";
 in
@@ -12,7 +16,13 @@ stdenvNoCC.mkDerivation {
       path: _type: !(lib.hasSuffix ".test.mjs" (baseNameOf path)) && baseNameOf path != "package.nix";
   };
 
-  dontBuild = true;
+  nativeBuildInputs = [ glib ];
+
+  buildPhase = ''
+    runHook preBuild
+    glib-compile-schemas --strict schemas
+    runHook postBuild
+  '';
 
   installPhase = ''
     runHook preInstall
