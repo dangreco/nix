@@ -46,6 +46,7 @@ in
             zed.enable = true;
             omp.enable = true;
             gitid.enable = true;
+            dictation.enable = true;
           };
 
           # Own client key for llm.dangre.co (separate from dan's, revocable on its own).

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<schemalist>
+  <schema id="org.gnome.shell.extensions.dictation-capsule" path="/org/gnome/shell/extensions/dictation-capsule/">
+    <key name="follow-system-menu" type="b">
+      <default>true</default>
+      <summary>Place the capsule next to the system menu</summary>
+      <description>Insert the capsule immediately left of the system menu (Wi-Fi, volume, power). When off, "position" decides.</description>
+    </key>
+    <key name="position" type="i">
+      <range min="0" max="20"/>
+      <default>0</default>
+      <summary>Index in the right side of the top bar</summary>
+      <description>Position of the capsule among the items on the right side of the top bar, counted from the left. Used only when "follow-system-menu" is off; values past the last item put it at the far right.</description>
+    </key>
+  </schema>
+</schemalist>

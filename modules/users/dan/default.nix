@@ -63,6 +63,7 @@ in
           zed.enable = true;
           croc.enable = true;
           omp.enable = true;
+          dictation.enable = true;
         };
 
         my.omp.llm = {
