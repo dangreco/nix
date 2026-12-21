@@ -129,13 +129,16 @@ const unknownContext = 0;
 const efforts = new Set(["off", "minimal", "low", "medium", "high", "xhigh", "max"]);
 const preferredEffort = { genius: "high", smart: "high", average: "medium", dumb: "low" };
 
+// Proxy-side aliases for the newest Claude models.
+const claudeAliases = new Set(["opus", "sonnet", "haiku"]);
+
 // Accounts behind the shared CLIProxyAPI provider. Unknown llm ids share one
 // account of their own; every other provider is its own account.
 function accountOf(provider, id) {
   if (provider !== "llm") return `provider:${provider}`;
   if (id.startsWith("glm-")) return "llm:zai";
   if (id.startsWith("gpt-") || id === "codex-auto-review") return "llm:chatgpt";
-  if (id.startsWith("claude-")) return "llm:anthropic";
+  if (id.startsWith("claude-") || claudeAliases.has(id)) return "llm:anthropic";
   return "llm:other";
 }
 

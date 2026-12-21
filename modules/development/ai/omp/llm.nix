@@ -88,7 +88,7 @@ _: {
         "chatgpt"
         "zai"
       ];
-      # "llm/claude-opus-5-5:high" -> "llm/claude-opus-5-5"
+      # "llm/opus:high" -> "llm/opus"
       modelOf = selector: lib.head (lib.splitString ":" selector);
       accountOf =
         model:
@@ -99,7 +99,14 @@ _: {
           "zai"
         else if lib.hasPrefix "gpt-" id || id == "codex-auto-review" then
           "chatgpt"
-        else if lib.hasPrefix "claude-" id then
+        else if
+          lib.hasPrefix "claude-" id
+          || builtins.elem id [
+            "opus"
+            "sonnet"
+            "haiku"
+          ]
+        then
           "anthropic"
         else
           throw "my.omp.llm: unknown upstream account for ${model}";
@@ -148,7 +155,8 @@ _: {
             # Anthropic subscription.
             (claude "claude-fable-5" "Claude Fable 5" 1000000 128000 vision adaptive { })
             (claude "claude-fable-5-1" "Claude Fable 5.1" 1000000 128000 vision adaptive { })
-            (claude "claude-opus-5-5" "Claude Opus 5.5" 1000000 128000 vision adaptive { })
+            # Proxy aliases for the newest models; resolved to the 5.5 ids on 2026-12-21.
+            (claude "opus" "Claude Opus" 1000000 128000 vision adaptive { })
             (claude "claude-opus-5" "Claude Opus 5" 1000000 128000 vision adaptive { })
             (claude "claude-opus-4-8" "Claude Opus 4.8" 1000000 128000 vision adaptive { })
             (claude "claude-opus-4-7" "Claude Opus 4.7" 1000000 128000 vision adaptive { })
@@ -161,14 +169,14 @@ _: {
             (claude "claude-opus-4-5-20251101" "Claude Opus 4.5" 200000 64000 vision (
               legacyBudget // { mode = "anthropic-budget-effort"; }
             ) { })
-            (claude "claude-sonnet-5-5" "Claude Sonnet 5.5" 1000000 128000 vision adaptive { })
+            (claude "sonnet" "Claude Sonnet" 1000000 128000 vision adaptive { })
             (claude "claude-sonnet-5" "Claude Sonnet 5" 1000000 128000 vision adaptive { })
             (claude "claude-sonnet-4-6" "Claude Sonnet 4.6" 200000 64000 vision (efforts "anthropic-adaptive" [
               "low"
               "medium"
               "high"
             ]) { })
-            (claude "claude-haiku-5-5" "Claude Haiku 5.5" 1000000 128000 vision adaptive { })
+            (claude "haiku" "Claude Haiku" 1000000 128000 vision adaptive { })
             (claude "claude-haiku-4-5-20251001" "Claude Haiku 4.5" 200000 64000 vision legacyBudget { })
             # ChatGPT Plus, including all verified premium and review models.
             (gpt "gpt-6.2-astra" "GPT-6.2 Astra" 272000 128000 vision gptEfforts { })
@@ -209,16 +217,16 @@ _: {
         # roles. The advisor is a different model family on purpose.
         # mkDefault: a user may re-point a role.
         my.omp.settings.modelRoles = lib.mapAttrs (_: lib.mkDefault) {
-          default = "llm/claude-opus-5-5:high";
-          slow = "llm/claude-opus-5-5:xhigh";
-          plan = "llm/claude-opus-5-5:high";
+          default = "llm/opus:high";
+          slow = "llm/opus:xhigh";
+          plan = "llm/opus:high";
           advisor = "llm/gpt-6.1-sol:high";
-          task = "llm/claude-sonnet-5-5:medium";
-          smol = "llm/claude-haiku-5-5:low";
-          vision = "llm/claude-sonnet-5-5:medium";
-          commit = "llm/claude-haiku-5-5:low";
-          tiny = "llm/claude-haiku-5-5:low";
-          memory = "llm/claude-haiku-5-5:low";
+          task = "llm/sonnet:medium";
+          smol = "llm/haiku:low";
+          vision = "llm/sonnet:medium";
+          commit = "llm/haiku:low";
+          tiny = "llm/haiku:low";
+          memory = "llm/haiku:low";
         };
 
         my.omp.settings.retry = {

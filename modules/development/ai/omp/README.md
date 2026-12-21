@@ -115,12 +115,13 @@ To prefer some models over others, or to stop using some entirely, list
 provider is the key under `providers` in `models.yml`:
 
 ```yaml
-priority: [personal/*, llm/claude-*, llm/gpt-*]
-exclude: [llm/claude-opus-*]
+priority: [personal/*, llm/sonnet, llm/haiku, llm/claude-*, llm/gpt-*]
+exclude: [llm/opus, llm/claude-opus-*]
 ```
 
 `priority` is most preferred first; a model takes the position of the first glob
-it matches, and unmatched models rank after all matched ones, equally.
+it matches, and unmatched models rank after all matched ones, equally. The proxy
+aliases `opus`, `sonnet` and `haiku` do not match `llm/claude-*`; list them by name.
 
 - **Task routing:** capability still comes first. The judge picks the task tier
   and the tier fallback as usual. Within that tier, only the earliest priority
@@ -337,16 +338,16 @@ Proxy caveats:
 |---|---|---|
 | `claude-fable-5` | genius | 7 sourced observations |
 | `claude-fable-5-1` | genius | 7 sourced observations |
-| `claude-opus-5-5` | smart | 14 sourced observations |
+| `opus` | smart | 14 sourced observations |
 | `claude-opus-5` | smart | 10 sourced observations |
 | `claude-opus-4-8` | smart | 4 sourced observations |
 | `claude-opus-4-7` | smart | 1 sourced observations |
 | `claude-opus-4-6` | smart | 2 sourced observations |
 | `claude-opus-4-5-20251101` | smart | 1 sourced observations |
-| `claude-sonnet-5-5` | average | 9 sourced observations |
+| `sonnet` | average | 9 sourced observations |
 | `claude-sonnet-5` | average | 8 sourced observations |
 | `claude-sonnet-4-6` | average | 3 sourced observations |
-| `claude-haiku-5-5` | dumb | 8 sourced observations |
+| `haiku` | dumb | 8 sourced observations |
 | `claude-haiku-4-5-20251001` | dumb | 6 sourced observations |
 | `gpt-6.2-astra` | genius | 3 sourced observations |
 | `gpt-6.2-sol` | smart | 3 sourced observations |
