@@ -1,0 +1,435 @@
+// Dictation capsule: top bar pill driven by Handy's session-bus status service.
+// State logic lives in model.js; this file is the GNOME Shell view only.
+
+import Clutter from "gi://Clutter";
+import Gio from "gi://Gio";
+import GLib from "gi://GLib";
+import St from "gi://St";
+
+import { Extension } from "resource:///org/gnome/shell/extensions/extension.js";
+import * as Main from "resource:///org/gnome/shell/ui/main.js";
+import * as PanelMenu from "resource:///org/gnome/shell/ui/panelMenu.js";
+
+import { CapsuleModel, Phase } from "./model.js";
+
+const BUS_NAME = "com.pais.Handy.Status";
+const OBJECT_PATH = "/com/pais/Handy/Status";
+const INTERFACE = "com.pais.Handy.Status1";
+
+const BAR_COUNT = 5;
+const BAR_MIN = 3;
+const BAR_RANGE = 12; // 3 + 12 * level => 3..15 px
+
+// Show/hide (Global Constraints).
+const WIDTH_MS = 320;
+const FADE_MS = 180;
+const FADE_DELAY_MS = 60;
+const SCALE_MS = 360;
+const SCALE_FROM = 0.7;
+// Icon / bars <-> check swap.
+const SWAP_FADE_MS = 200;
+const SWAP_SCALE_MS = 260;
+const SWAP_SCALE_FROM = 0.6;
+// Error shake: translation_x keyframes over ~380 ms.
+const SHAKE_X = [-4, 4, -3, 2, 0];
+const SHAKE_STEP_MS = 76;
+
+const PHASE_CLASSES = ["recording", "transcribing", "done", "error"];
+
+const nowMs = () => GLib.get_monotonic_time() / 1000;
+
+// Cross-fade + scale a widget in or out (mockup `.gone`).
+function swapTo(actor, shown) {
+  actor.ease({
+    opacity: shown ? 255 : 0,
+    duration: SWAP_FADE_MS,
+    mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+  });
+  actor.ease({
+    scale_x: shown ? 1 : SWAP_SCALE_FROM,
+    scale_y: shown ? 1 : SWAP_SCALE_FROM,
+    duration: SWAP_SCALE_MS,
+    mode: Clutter.AnimationMode.EASE_OUT_QUINT,
+  });
+}
+
+function swapInit(actor, shown) {
+  actor.set_pivot_point(0.5, 0.5);
+  actor.opacity = shown ? 255 : 0;
+  actor.set_scale(shown ? 1 : SWAP_SCALE_FROM, shown ? 1 : SWAP_SCALE_FROM);
+}
+
+export default class DictationCapsule extends Extension {
+  enable() {
+    this._model = new CapsuleModel();
+    this._open = false;
+    this._phase = Phase.RECORDING; // what the view is built to show
+    this._shakeToken = 0;
+    this._proxy = null;
+    this._proxyCancellable = null;
+    this._proxySignals = [];
+
+    this._buildUi();
+    Main.panel.addToStatusArea(this.uuid, this._button, 0, "right");
+
+    // Drives the model and the bars; runs only while the capsule is showing.
+    this._frame = new Clutter.Timeline({
+      actor: this._button,
+      duration: 1000,
+      repeat_count: -1,
+    });
+    this._frameId = this._frame.connect("new-frame", () => this._onFrame());
+
+    this._watchId = Gio.bus_watch_name(
+      Gio.BusType.SESSION,
+      BUS_NAME,
+      Gio.BusNameWatcherFlags.NONE,
+      () => this._connectProxy(),
+      () => this._onNameVanished(),
+    );
+  }
+
+  disable() {
+    if (this._watchId) Gio.bus_unwatch_name(this._watchId);
+    this._watchId = 0;
+    this._dropProxy();
+
+    if (this._frame) {
+      this._frame.stop();
+      this._frame.disconnect(this._frameId);
+      this._frame = null;
+    }
+
+    this._shakeToken++;
+    this._button?.destroy();
+    this._button = null;
+    this._capsule = null;
+    this._model = null;
+  }
+
+  _buildUi() {
+    this._button = new PanelMenu.Button(0.5, "Dictation", true);
+    this._button.style_class = "dictation-button";
+    this._button.reactive = false;
+    this._button.can_focus = false;
+    this._button.track_hover = false;
+    this._button.visible = false;
+    this._button.width = 0;
+
+    this._capsule = new St.BoxLayout({
+      style_class: "dictation-capsule recording",
+      y_align: Clutter.ActorAlign.CENTER,
+      opacity: 0,
+      scale_x: SCALE_FROM,
+      scale_y: SCALE_FROM,
+    });
+    this._capsule.set_pivot_point(0.5, 0.5);
+    // FixedLayout keeps the pill at its natural size while the button's width
+    // animates, so the pill is clipped rather than squeezed (label ellipsis).
+    const viewport = new St.Widget({
+      layout_manager: new Clutter.FixedLayout(),
+      y_align: Clutter.ActorAlign.CENTER,
+    });
+    viewport.add_child(this._capsule);
+    this._button.add_child(viewport);
+
+    // Lead: mic <-> muted mic (error).
+    const lead = this._stack({ y_align: Clutter.ActorAlign.CENTER });
+    this._mic = new St.Icon({
+      icon_name: "audio-input-microphone-symbolic",
+      style_class: "dictation-icon",
+    });
+    this._micOff = new St.Icon({
+      icon_name: "microphone-disabled-symbolic",
+      style_class: "dictation-icon",
+    });
+    swapInit(this._mic, true);
+    swapInit(this._micOff, false);
+    lead.add_child(this._mic);
+    lead.add_child(this._micOff);
+
+    // Mid: bars <-> check (done).
+    const mid = this._stack({ y_align: Clutter.ActorAlign.CENTER });
+    this._barsBox = new St.BoxLayout({
+      style_class: "dictation-bars",
+      x_align: Clutter.ActorAlign.CENTER,
+      y_align: Clutter.ActorAlign.CENTER,
+      x_expand: true,
+    });
+    this._bars = [];
+    for (let i = 0; i < BAR_COUNT; i++) {
+      const bar = new St.Widget({
+        style_class: "dictation-bar",
+        y_align: Clutter.ActorAlign.CENTER,
+        y_expand: true,
+      });
+      this._bars.push(bar);
+      this._barsBox.add_child(bar);
+    }
+    this._check = new St.Icon({
+      icon_name: "object-select-symbolic",
+      style_class: "dictation-icon",
+      x_align: Clutter.ActorAlign.CENTER,
+      y_align: Clutter.ActorAlign.CENTER,
+      x_expand: true,
+    });
+    this._barsBox.set_pivot_point(0.5, 0.5);
+    swapInit(this._check, false);
+    mid.add_child(this._barsBox);
+    mid.add_child(this._check);
+
+    this._timer = new St.Label({
+      style_class: "dictation-timer",
+      text: "0:00",
+      x_align: Clutter.ActorAlign.END,
+      y_align: Clutter.ActorAlign.CENTER,
+    });
+
+    this._capsule.add_child(lead);
+    this._capsule.add_child(mid);
+    this._capsule.add_child(this._timer);
+  }
+
+  // Overlapping children in one cell, sized to the largest.
+  _stack(props) {
+    return new St.Widget({ layout_manager: new Clutter.BinLayout(), ...props });
+  }
+
+  // --- D-Bus ---------------------------------------------------------
+
+  _connectProxy() {
+    this._dropProxy();
+    const cancellable = new Gio.Cancellable();
+    this._proxyCancellable = cancellable;
+    Gio.DBusProxy.new_for_bus(
+      Gio.BusType.SESSION,
+      Gio.DBusProxyFlags.DO_NOT_AUTO_START,
+      null,
+      BUS_NAME,
+      OBJECT_PATH,
+      INTERFACE,
+      cancellable,
+      (_source, result) => {
+        let proxy;
+        try {
+          proxy = Gio.DBusProxy.new_for_bus_finish(result);
+        } catch (e) {
+          if (!e.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.CANCELLED)) logError(e, "dictation-capsule: proxy");
+          return;
+        }
+        this._proxy = proxy;
+        this._proxySignals = [
+          proxy.connect("g-properties-changed", (_p, changed) => {
+            const state = changed.lookup_value("State", null);
+            if (state) this._onBusState(state.get_string()[0], false);
+          }),
+          proxy.connect("g-signal", (_p, _sender, name, params) => {
+            if (name === "Levels") this._onLevels(params.deepUnpack()[0]);
+          }),
+        ];
+        const state = proxy.get_cached_property("State");
+        if (state) this._onBusState(state.get_string()[0], true);
+      },
+    );
+  }
+
+  _dropProxy() {
+    this._proxyCancellable?.cancel();
+    this._proxyCancellable = null;
+    if (this._proxy) {
+      for (const id of this._proxySignals) this._proxy.disconnect(id);
+      this._proxy = null;
+    }
+    this._proxySignals = [];
+  }
+
+  _onNameVanished() {
+    this._dropProxy();
+    this._model.onNameVanished();
+    this._sync(nowMs());
+  }
+
+  _onBusState(state, initial) {
+    const now = nowMs();
+    this._model.onBusState(state, now, { initial });
+    this._sync(now);
+  }
+
+  _onLevels(levels) {
+    this._model.onLevels(levels, nowMs());
+  }
+
+  // --- view ----------------------------------------------------------
+
+  _onFrame() {
+    const now = nowMs();
+    this._model.tick(now);
+    this._sync(now);
+  }
+
+  // Bring the actors in line with the model: open/close, phase, content.
+  _sync(now) {
+    const model = this._model;
+    if (model.visible) {
+      if (!this._open) this._show();
+      this._render(now);
+    } else if (this._open) {
+      this._hide();
+    }
+  }
+
+  _show() {
+    this._open = true;
+    this._button.visible = true;
+    this._button.remove_transition("width");
+
+    // Natural width with the pill fully laid out; resume from the current
+    // width if a hide is still in flight.
+    const from = this._button.width;
+    this._button.width = -1;
+    const [, natural] = this._button.get_preferred_width(-1);
+    this._button.width = from < 0 ? natural : from;
+
+    this._button.clip_to_allocation = true;
+    this._button.ease({
+      width: natural,
+      duration: WIDTH_MS,
+      mode: Clutter.AnimationMode.EASE_OUT_QUINT,
+      onComplete: () => {
+        if (!this._open) return;
+        // Let later content (timer minutes) size the button again.
+        this._button.width = -1;
+        this._button.clip_to_allocation = false;
+      },
+    });
+    this._capsule.ease({
+      opacity: 255,
+      delay: FADE_DELAY_MS,
+      duration: FADE_MS,
+      mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+    });
+    this._capsule.ease({
+      scale_x: 1,
+      scale_y: 1,
+      delay: FADE_DELAY_MS,
+      duration: SCALE_MS,
+      mode: Clutter.AnimationMode.EASE_OUT_QUINT,
+    });
+    this._frame.start();
+  }
+
+  _hide() {
+    this._open = false;
+    this._frame.stop();
+    this._shakeToken++;
+    this._capsule.remove_transition("translation_x");
+
+    // Pin the current width so it can animate to 0.
+    if (this._button.width < 0) this._button.width = this._button.get_width();
+    this._button.clip_to_allocation = true;
+    this._button.ease({
+      width: 0,
+      duration: WIDTH_MS,
+      mode: Clutter.AnimationMode.EASE_OUT_QUINT,
+      onComplete: () => {
+        if (this._open) return;
+        this._button.visible = false;
+        this._resetView();
+      },
+    });
+    this._capsule.ease({
+      opacity: 0,
+      duration: FADE_MS,
+      mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+    });
+    this._capsule.ease({
+      scale_x: SCALE_FROM,
+      scale_y: SCALE_FROM,
+      duration: SCALE_MS,
+      mode: Clutter.AnimationMode.EASE_OUT_QUINT,
+    });
+  }
+
+  // Back to the fresh recording look while unmapped, so the next take does not
+  // cross-fade from the previous outcome's colour.
+  _resetView() {
+    this._capsule.translation_x = 0;
+    this._phase = Phase.RECORDING;
+    for (const cls of PHASE_CLASSES) {
+      if (cls === Phase.RECORDING) this._capsule.add_style_class_name(cls);
+      else this._capsule.remove_style_class_name(cls);
+    }
+    swapInit(this._mic, true);
+    swapInit(this._micOff, false);
+    swapInit(this._check, false);
+    swapInit(this._barsBox, true);
+    for (const bar of this._bars) {
+      bar.height = BAR_MIN;
+      bar.translation_y = 0;
+      bar.opacity = 255;
+    }
+    this._timer.text = "0:00";
+  }
+
+  _render(now) {
+    const phase = this._model.phase;
+    if (phase !== this._phase) {
+      const prev = this._phase;
+      this._phase = phase;
+      this._onPhase(phase, prev);
+    }
+
+    const t = now / 1000;
+    const levels = this._model.bars;
+    const transcribing = phase === Phase.TRANSCRIBING;
+    for (let i = 0; i < BAR_COUNT; i++) {
+      const bar = this._bars[i];
+      if (transcribing) {
+        // Travelling dot wave (mockup driveBars "processing").
+        const s = Math.sin(t * 7 - i * 0.9);
+        bar.height = BAR_MIN;
+        bar.translation_y = s * 3.2;
+        bar.opacity = Math.round((0.55 + 0.45 * (0.5 + 0.5 * s)) * 255);
+      } else {
+        bar.height = BAR_MIN + BAR_RANGE * levels[i];
+        bar.translation_y = 0;
+        bar.opacity = 255;
+      }
+    }
+
+    const text = this._model.elapsedText(now);
+    if (this._timer.text !== text) this._timer.text = text;
+  }
+
+  _onPhase(phase, prev) {
+    for (const cls of PHASE_CLASSES) {
+      if (cls === phase) this._capsule.add_style_class_name(cls);
+      else this._capsule.remove_style_class_name(cls);
+    }
+
+    const error = phase === Phase.ERROR;
+    const done = phase === Phase.DONE;
+    swapTo(this._micOff, error);
+    swapTo(this._mic, !error);
+    swapTo(this._check, done);
+    swapTo(this._barsBox, !done && !error);
+
+    if (error && prev !== Phase.ERROR) this._shake();
+  }
+
+  _shake() {
+    const token = ++this._shakeToken;
+    this._capsule.remove_transition("translation_x");
+    this._capsule.translation_x = 0;
+    const step = (i) => {
+      if (token !== this._shakeToken || i >= SHAKE_X.length) return;
+      this._capsule.ease({
+        translation_x: SHAKE_X[i],
+        duration: SHAKE_STEP_MS,
+        mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+        onComplete: () => step(i + 1),
+      });
+    };
+    step(0);
+  }
+}

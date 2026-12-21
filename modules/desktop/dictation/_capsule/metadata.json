@@ -1,0 +1,7 @@
+{
+  "uuid": "dictation-capsule@dangre.co",
+  "name": "Dictation Capsule",
+  "description": "Top bar capsule showing the state of Handy speech-to-text dictation (recording, transcribing, done, error).",
+  "shell-version": ["50"],
+  "version": 1
+}
