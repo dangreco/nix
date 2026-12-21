@@ -22,6 +22,19 @@ in
   # (my.dictation.enable); each user who opts in
   # (home-manager.users.<name>.my.dictation.enable) gets the Handy service, model
   # and GNOME extension.
+  #
+  # Security trade-off. The groups given to opted-in users grant, to EVERY process
+  # of that user:
+  #  - input: reading all keyboard input (a keylogger).
+  #  - uinput and ydotool: injecting arbitrary keyboard and mouse input, including
+  #    into root terminals and password prompts. This is the capability the
+  #    RemoteDesktop portal normally gates behind a prompt.
+  # handy-keys' blocking grab swallows Right Ctrl system-wide, so it no longer works
+  # as Ctrl in apps, and Escape is swallowed while recording.
+  #
+  # The bus State holds the last outcome (done/error/cancelled) until the next take.
+  # Groups apply from the next login: the service waits (ConditionGroup) until the
+  # session has them, instead of falling back to paths that raise the portal prompt.
   flake.modules.nixos.base =
     { config, lib, ... }:
     let
@@ -32,10 +45,13 @@ in
 
       config = lib.mkIf config.my.dictation.enable {
         programs.ydotool.enable = true;
+        # handy-keys needs a writable /dev/uinput.
+        hardware.uinput.enable = true;
 
         users.users = lib.genAttrs users (_: {
           extraGroups = [
             "input"
+            "uinput"
             config.programs.ydotool.group
           ];
         });
@@ -92,6 +108,11 @@ in
             Description = "Handy speech-to-text";
             After = [ "graphical-session.target" ];
             PartOf = [ "graphical-session.target" ];
+            ConditionGroup = [
+              "input"
+              "uinput"
+              osConfig.programs.ydotool.group
+            ];
           };
           Service = {
             ExecStartPre = "${sync}/bin/handy-settings-sync ${pinnedJson}";

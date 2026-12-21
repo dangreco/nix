@@ -80,7 +80,11 @@ export default class DictationCapsule extends Extension {
     this._proxySignals = [];
 
     this._buildUi();
-    Main.panel.addToStatusArea(this.uuid, this._button, 0, "right");
+    // Immediately left of the system menu, whatever other extensions add.
+    const box = Main.panel._rightBox;
+    const qs = Main.panel.statusArea.quickSettings?.container;
+    const i = qs ? box.get_children().indexOf(qs) : -1;
+    Main.panel.addToStatusArea(this.uuid, this._button, Math.max(0, i), "right");
 
     // Drives the model and the bars; runs only while the capsule is showing.
     this._frame = new Clutter.Timeline({
