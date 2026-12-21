@@ -6,12 +6,15 @@
     { config, ... }:
     {
       pre-commit.settings = {
-        # Machine-written files: the lock file, facter reports, and the
-        # byte-exact .sops.yaml compared by checks.sops-config.
+        # Machine-written files: the lock file, facter reports, the byte-exact
+        # .sops.yaml compared by checks.sops-config, and the Handy patch and lock
+        # (a patch's blank context lines are a single space; whitespace hooks
+        # would corrupt it).
         excludes = [
           "^flake\\.lock$"
           "^\\.sops\\.yaml$"
           "facter\\.json$"
+          "^modules/desktop/dictation/_handy/"
         ];
 
         hooks = {
