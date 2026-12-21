@@ -24,17 +24,121 @@ index 241ad73..35a5c6e 100644
    "dynamic-backends",
    "vulkan",
 diff --git a/src-tauri/src/actions.rs b/src-tauri/src/actions.rs
-index 0564072..1186cb7 100644
+index 0564072..a63e37a 100644
 --- a/src-tauri/src/actions.rs
 +++ b/src-tauri/src/actions.rs
-@@ -62,6 +62,7 @@ fn emit_transcription_complete(
+@@ -52,6 +52,7 @@ pub struct TranscriptionCompleteEvent {
+ 
+ fn emit_transcription_complete(
+     app: &AppHandle,
++    take: u64,
+     outcome: TranscriptionOutcome,
+     sample_count: usize,
+     stop_time: Instant,
+@@ -62,6 +63,7 @@ fn emit_transcription_complete(
              / crate::audio_toolkit::constants::WHISPER_SAMPLE_RATE as f64,
          wait_seconds: stop_time.elapsed().as_secs_f64(),
      };
-+    crate::status_bus::set_state(crate::status_bus::state_for_outcome(outcome));
++    crate::status_bus::set_outcome(crate::status_bus::state_for_outcome(outcome), take);
      if let Err(e) = event.emit(app) {
          warn!("Failed to emit transcription complete: {e}");
      }
+@@ -81,6 +83,7 @@ fn empty_outcome(input_silent: bool) -> TranscriptionOutcome {
+ /// doesn't look like the model missed the speech (#1899).
+ fn finish_without_text(
+     app: &AppHandle,
++    take: u64,
+     input_silent: bool,
+     sample_count: usize,
+     stop_time: Instant,
+@@ -95,7 +98,13 @@ fn finish_without_text(
+         utils::hide_recording_overlay(app);
+     }
+     set_tray_state(app, TrayIconState::Idle);
+-    emit_transcription_complete(app, empty_outcome(input_silent), sample_count, stop_time);
++    emit_transcription_complete(
++        app,
++        take,
++        empty_outcome(input_silent),
++        sample_count,
++        stop_time,
++    );
+ }
+ 
+ const CANCELLATION_POLL_INTERVAL: Duration = Duration::from_millis(25);
+@@ -109,6 +118,11 @@ const POST_PROCESS_TIMEOUT: Duration = Duration::from_secs(60);
+ /// doesn't reset the tray or hide the overlay of a newer one.
+ static RECORDING_SESSION: AtomicU64 = AtomicU64::new(0);
+ 
++/// The current take's id, for the status bus.
++pub fn current_recording_session() -> u64 {
++    RECORDING_SESSION.load(Ordering::SeqCst)
++}
++
+ /// Drop guard that finishes the transcription pipeline, including immediate
+ /// model unloading on early exits.
+ struct FinishGuard(AppHandle, Arc<TranscriptionManager>);
+@@ -738,6 +752,9 @@ impl ShortcutAction for TranscribeAction {
+         let binding_id = binding_id.to_string(); // Clone binding_id for the async task
+         let post_process = self.post_process;
+         let cancel_generation = rm.cancel_generation();
++        // The take this stop belongs to; no new one can start until the task
++        // below returns, so it is also what the paste thread's `session` reads.
++        let take = RECORDING_SESSION.load(Ordering::SeqCst);
+ 
+         tauri::async_runtime::spawn(async move {
+             let _guard = FinishGuard(ah.clone(), Arc::clone(&tm));
+@@ -770,7 +787,7 @@ impl ShortcutAction for TranscribeAction {
+                     // Tear down any streaming worker so its channel doesn't leak
+                     // and block the next start_stream.
+                     tm.cancel_stream();
+-                    finish_without_text(&ah, input_silent, 0, stop_time);
++                    finish_without_text(&ah, take, input_silent, 0, stop_time);
+                 } else {
+                     // Save WAV concurrently with transcription
+                     let sample_count = samples.len();
+@@ -886,7 +903,7 @@ impl ShortcutAction for TranscribeAction {
+                             };
+ 
+                             if final_text.is_empty() {
+-                                finish_without_text(&ah, input_silent, sample_count, stop_time);
++                                finish_without_text(&ah, take, input_silent, sample_count, stop_time);
+                             } else {
+                                 let ah_clone = ah.clone();
+                                 let paste_time = Instant::now();
+@@ -970,6 +987,7 @@ impl ShortcutAction for TranscribeAction {
+                                         }
+                                         emit_transcription_complete(
+                                             &ah_clone,
++                                            session,
+                                             outcome,
+                                             sample_count,
+                                             stop_time,
+@@ -982,6 +1000,7 @@ impl ShortcutAction for TranscribeAction {
+                                         set_tray_state(&ah, TrayIconState::Idle);
+                                         emit_transcription_complete(
+                                             &ah,
++                                            take,
+                                             TranscriptionOutcome::Failed,
+                                             sample_count,
+                                             stop_time,
+@@ -1024,6 +1043,7 @@ impl ShortcutAction for TranscribeAction {
+                             set_tray_state(&ah, TrayIconState::Idle);
+                             emit_transcription_complete(
+                                 &ah,
++                                take,
+                                 TranscriptionOutcome::Failed,
+                                 sample_count,
+                                 stop_time,
+@@ -1038,7 +1058,7 @@ impl ShortcutAction for TranscribeAction {
+                 utils::hide_recording_overlay(&ah);
+                 set_tray_state(&ah, TrayIconState::Idle);
+                 if !rm.was_cancelled_since(cancel_generation) {
+-                    emit_transcription_complete(&ah, TranscriptionOutcome::Empty, 0, stop_time);
++                    emit_transcription_complete(&ah, take, TranscriptionOutcome::Empty, 0, stop_time);
+                 }
+             }
+         });
 diff --git a/src-tauri/src/lib.rs b/src-tauri/src/lib.rs
 index 0c1cd4c..e02b8ed 100644
 --- a/src-tauri/src/lib.rs
@@ -72,10 +176,10 @@ index 5e0c72d..600c7aa 100644
      // guard a hidden overlay's WebKit subprocess still
 diff --git a/src-tauri/src/status_bus.rs b/src-tauri/src/status_bus.rs
 new file mode 100644
-index 0000000..ee8b447
+index 0000000..606840d
 --- /dev/null
 +++ b/src-tauri/src/status_bus.rs
-@@ -0,0 +1,266 @@
+@@ -0,0 +1,355 @@
 +//! Publishes the dictation state on the session bus so desktop shells can
 +//! follow along (`com.pais.Handy.Status`). Linux only; elsewhere every
 +//! function is a no-op.
@@ -121,6 +225,47 @@ index 0000000..ee8b447
 +    }
 +}
 +
++/// What is published, plus which take (`RECORDING_SESSION` value) it is about.
++/// Outcomes arrive from threads that can outlive their take, so one is only
++/// applied while its take is still the current one.
++#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
++struct Published {
++    state: BusState,
++    locked: bool,
++    take: u64,
++}
++
++#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
++impl Published {
++    const fn new() -> Self {
++        Published {
++            state: BusState::Idle,
++            locked: false,
++            take: 0,
++        }
++    }
++
++    /// A take started (or was locked on): always applies. True if State changed.
++    fn recording(&mut self, take: u64) -> bool {
++        self.take = take;
++        self.advance(BusState::Recording)
++    }
++
++    /// A phase change or cancel of the current take. True if State changed.
++    fn advance(&mut self, next: BusState) -> bool {
++        if self.state == next || !transition_allowed(self.state, next) {
++            return false;
++        }
++        self.state = next;
++        true
++    }
++
++    /// How `take` ended. Ignored when a newer take has begun since.
++    fn outcome(&mut self, next: BusState, take: u64) -> bool {
++        take == self.take && self.advance(next)
++    }
++}
++
 +pub fn state_for_phase(phase: RecordingPhase) -> BusState {
 +    match phase {
 +        RecordingPhase::Started | RecordingPhase::Locked => BusState::Recording,
@@ -138,7 +283,7 @@ index 0000000..ee8b447
 +    }
 +}
 +
-+/// Minimum spacing between `Levels` signals (~30 Hz).
++/// Minimum spacing between `Levels` signals (about 40 Hz at most).
 +#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 +const LEVELS_INTERVAL_MS: u64 = 25;
 +
@@ -162,17 +307,9 @@ index 0000000..ee8b447
 +    const PATH: &str = "/com/pais/Handy/Status";
 +    const IFACE: &str = "com.pais.Handy.Status1";
 +
-+    struct Published {
-+        state: BusState,
-+        locked: bool,
-+    }
-+
 +    /// The published values. Held across each update *and* its signal, so
 +    /// the property and the last `PropertiesChanged` always agree.
-+    static PUBLISHED: Mutex<Published> = Mutex::new(Published {
-+        state: BusState::Idle,
-+        locked: false,
-+    });
++    static PUBLISHED: Mutex<Published> = Mutex::new(Published::new());
 +    static LAST_LEVELS_MS: AtomicU64 = AtomicU64::new(0);
 +    static EPOCH: OnceLock<Instant> = OnceLock::new();
 +    static CONNECTION: OnceLock<Connection> = OnceLock::new();
@@ -227,14 +364,30 @@ index 0000000..ee8b447
 +        }
 +    }
 +
++    fn publish_state(p: &Published) {
++        if let Some(conn) = CONNECTION.get() {
++            notify_changed(conn, "State", Value::from(p.state.as_str()));
++        }
++    }
++
 +    pub fn set_state(state: BusState) {
 +        let mut p = published();
-+        if p.state == state || !transition_allowed(p.state, state) {
-+            return;
++        if p.advance(state) {
++            publish_state(&p);
 +        }
-+        p.state = state;
-+        if let Some(conn) = CONNECTION.get() {
-+            notify_changed(conn, "State", Value::from(state.as_str()));
++    }
++
++    pub fn set_recording(take: u64) {
++        let mut p = published();
++        if p.recording(take) {
++            publish_state(&p);
++        }
++    }
++
++    pub fn set_outcome(state: BusState, take: u64) {
++        let mut p = published();
++        if p.outcome(state, take) {
++            publish_state(&p);
 +        }
 +    }
 +
@@ -252,8 +405,8 @@ index 0000000..ee8b447
 +    pub fn levels(levels: &[f32]) {
 +        let Some(conn) = CONNECTION.get() else { return };
 +        let now = EPOCH.get_or_init(Instant::now).elapsed().as_millis() as u64;
-+        // Recorded last, so a signal can never follow a state change away
-+        // from Recording.
++        // The lock is held through the emit, so no signal can follow a state
++        // change away from Recording.
 +        let p = published();
 +        if p.state != BusState::Recording
 +            || !should_emit(LAST_LEVELS_MS.load(Ordering::Relaxed), now)
@@ -265,17 +418,20 @@ index 0000000..ee8b447
 +        if let Err(e) = conn.emit_signal(None::<&str>, PATH, IFACE, "Levels", &values) {
 +            debug!("status bus: Levels failed: {e}");
 +        }
-+        drop(p);
 +    }
 +}
 +
 +#[cfg(target_os = "linux")]
-+pub use imp::{levels, set_locked, set_state, start};
++pub use imp::{levels, set_locked, set_outcome, set_recording, set_state, start};
 +
 +#[cfg(not(target_os = "linux"))]
 +pub fn start(_app: &AppHandle) {}
 +#[cfg(not(target_os = "linux"))]
 +pub fn set_state(_state: BusState) {}
++#[cfg(not(target_os = "linux"))]
++pub fn set_recording(_take: u64) {}
++#[cfg(not(target_os = "linux"))]
++pub fn set_outcome(_state: BusState, _take: u64) {}
 +#[cfg(not(target_os = "linux"))]
 +pub fn set_locked(_locked: bool) {}
 +#[cfg(not(target_os = "linux"))]
@@ -307,6 +463,43 @@ index 0000000..ee8b447
 +    fn levels_throttle() {
 +        assert!(!should_emit(0, 20));
 +        assert!(should_emit(0, 25));
++    }
++
++    #[test]
++    fn stale_outcome_is_ignored_by_a_newer_take() {
++        let mut p = Published::new();
++        assert!(p.recording(1));
++        assert!(p.advance(BusState::Transcribing));
++        // Take 2 starts while take 1's paste thread is still running.
++        assert!(p.recording(2));
++        assert!(!p.outcome(BusState::Done, 1));
++        assert_eq!(p.state, BusState::Recording);
++        // Take 2's own events still apply.
++        assert!(p.advance(BusState::Transcribing));
++        assert!(!p.outcome(BusState::Error, 1));
++        assert_eq!(p.state, BusState::Transcribing);
++        assert!(p.advance(BusState::Cancelled));
++        assert_eq!(p.state, BusState::Cancelled);
++    }
++
++    #[test]
++    fn stale_outcome_while_recording_keeps_stopped_and_cancel_working() {
++        let mut p = Published::new();
++        p.recording(1);
++        p.recording(2);
++        assert!(!p.outcome(BusState::Done, 1));
++        assert!(p.advance(BusState::Transcribing));
++        assert!(p.outcome(BusState::Done, 2));
++        assert_eq!(p.state, BusState::Done);
++    }
++
++    #[test]
++    fn early_outcome_of_the_same_take_is_not_overwritten_by_stopped() {
++        let mut p = Published::new();
++        p.recording(3);
++        assert!(p.outcome(BusState::Error, 3));
++        assert!(!p.advance(BusState::Transcribing));
++        assert_eq!(p.state, BusState::Error);
 +    }
 +
 +    #[test]
@@ -343,10 +536,10 @@ index 0000000..ee8b447
 +    }
 +}
 diff --git a/src-tauri/src/transcription_coordinator.rs b/src-tauri/src/transcription_coordinator.rs
-index b557fad..2a31664 100644
+index b557fad..c45ab25 100644
 --- a/src-tauri/src/transcription_coordinator.rs
 +++ b/src-tauri/src/transcription_coordinator.rs
-@@ -35,6 +35,12 @@ pub struct RecordingStateEvent {
+@@ -35,6 +35,18 @@ pub struct RecordingStateEvent {
  }
  
  fn emit_recording_phase(app: &AppHandle, phase: RecordingPhase) {
@@ -355,7 +548,13 @@ index b557fad..2a31664 100644
 +        RecordingPhase::Locked => crate::status_bus::set_locked(true),
 +        RecordingPhase::Stopped | RecordingPhase::Cancelled => {}
 +    }
-+    crate::status_bus::set_state(crate::status_bus::state_for_phase(phase));
++    match crate::status_bus::state_for_phase(phase) {
++        // Started/Locked follow `start`, which already bumped the session.
++        crate::status_bus::BusState::Recording => {
++            crate::status_bus::set_recording(crate::actions::current_recording_session())
++        }
++        state => crate::status_bus::set_state(state),
++    }
      if let Err(e) = (RecordingStateEvent { phase }).emit(app) {
          warn!("Failed to emit recording state {phase:?}: {e}");
      }
