@@ -85,6 +85,16 @@ export default class DictationCapsule extends Extension {
     this._settingsIds = ["follow-system-menu", "position"].map((key) =>
       this._settings.connect(`changed::${key}`, () => this._movePanelButton()),
     );
+    // Extensions enable in load (directory) order, not the enabled-extensions
+    // order, and later ones insert at fixed indices too (TopHat takes index 0),
+    // shifting the capsule. Re-apply after any other item comes or goes;
+    // set_child_at_index emits neither signal, so moves never retrigger this.
+    this._moveIdleId = 0;
+    this._boxIds = ["child-added", "child-removed"].map((signal) =>
+      Main.panel._rightBox.connect(signal, (_box, child) => {
+        if (child !== this._button.container) this._queueMovePanelButton();
+      }),
+    );
 
     // Drives the model and the bars; runs only while the capsule is showing.
     this._frame = new Clutter.Timeline({
@@ -111,6 +121,10 @@ export default class DictationCapsule extends Extension {
     for (const id of this._settingsIds ?? []) this._settings.disconnect(id);
     this._settingsIds = null;
     this._settings = null;
+    for (const id of this._boxIds ?? []) Main.panel._rightBox.disconnect(id);
+    this._boxIds = null;
+    if (this._moveIdleId) GLib.Source.remove(this._moveIdleId);
+    this._moveIdleId = 0;
 
     if (this._frame) {
       this._frame.stop();
@@ -236,6 +250,16 @@ export default class DictationCapsule extends Extension {
     // Reorder in place: remove_child would stop the open/close transitions
     // (and skip their onComplete), leaving the pill half open or closed.
     box.set_child_at_index(container, this._panelIndex());
+  }
+
+  // Batches a burst of panel changes (session startup) into one move.
+  _queueMovePanelButton() {
+    if (this._moveIdleId) return;
+    this._moveIdleId = GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
+      this._moveIdleId = 0;
+      this._movePanelButton();
+      return GLib.SOURCE_REMOVE;
+    });
   }
 
   _setBarHeight(bar, height) {
