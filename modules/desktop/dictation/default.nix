@@ -146,6 +146,13 @@ in
         programs.gnome-shell.extensions = lib.mkIf config.programs.gnome-shell.enable [
           { package = capsule; }
         ];
+        dconf.settings."org/gnome/shell/extensions/dictation-capsule" =
+          lib.mkIf config.programs.gnome-shell.enable
+            {
+              # Leftmost item on the right side of the top bar.
+              follow-system-menu = false;
+              position = 0;
+            };
       };
     };
 
