@@ -48,5 +48,10 @@ _: {
     in
     lib.mkIf config.programs.gnome-shell.enable {
       programs.gnome-shell.extensions = [ { package = medialine; } ];
+      dconf.settings."org/gnome/shell/extensions/medialine" = {
+        # Left side of the top bar, just right of the Activities button.
+        panel-position = "left";
+        panel-index = 1;
+      };
     };
 }
