@@ -1,0 +1,574 @@
+diff --git a/src-tauri/Cargo.lock b/src-tauri/Cargo.lock
+index b0612f7..d44dcb6 100644
+--- a/src-tauri/Cargo.lock
++++ b/src-tauri/Cargo.lock
+@@ -2530,6 +2530,7 @@ dependencies = [
+  "whatlang",
+  "windows 0.61.3",
+  "winreg 0.55.0",
++ "zbus",
+ ]
+ 
+ [[package]]
+diff --git a/src-tauri/Cargo.toml b/src-tauri/Cargo.toml
+index 241ad73..35a5c6e 100644
+--- a/src-tauri/Cargo.toml
++++ b/src-tauri/Cargo.toml
+@@ -184,6 +184,8 @@ gtk-layer-shell = { version = "0.8", features = ["v0_6"] }
+ # version against the release that introduced damage-based compositing.
+ webkit2gtk-sys = "2.0"
+ gtk = "0.18"
++# Publishes dictation state on the session bus (already in the tree via tauri-plugin-opener and tauri-plugin-single-instance).
++zbus = "5"
+ transcribe-cpp = { version = "0.6.0", default-features = false, features = [
+   "dynamic-backends",
+   "vulkan",
+diff --git a/src-tauri/src/actions.rs b/src-tauri/src/actions.rs
+index 0564072..a63e37a 100644
+--- a/src-tauri/src/actions.rs
++++ b/src-tauri/src/actions.rs
+@@ -52,6 +52,7 @@ pub struct TranscriptionCompleteEvent {
+ 
+ fn emit_transcription_complete(
+     app: &AppHandle,
++    take: u64,
+     outcome: TranscriptionOutcome,
+     sample_count: usize,
+     stop_time: Instant,
+@@ -62,6 +63,7 @@ fn emit_transcription_complete(
+             / crate::audio_toolkit::constants::WHISPER_SAMPLE_RATE as f64,
+         wait_seconds: stop_time.elapsed().as_secs_f64(),
+     };
++    crate::status_bus::set_outcome(crate::status_bus::state_for_outcome(outcome), take);
+     if let Err(e) = event.emit(app) {
+         warn!("Failed to emit transcription complete: {e}");
+     }
+@@ -81,6 +83,7 @@ fn empty_outcome(input_silent: bool) -> TranscriptionOutcome {
+ /// doesn't look like the model missed the speech (#1899).
+ fn finish_without_text(
+     app: &AppHandle,
++    take: u64,
+     input_silent: bool,
+     sample_count: usize,
+     stop_time: Instant,
+@@ -95,7 +98,13 @@ fn finish_without_text(
+         utils::hide_recording_overlay(app);
+     }
+     set_tray_state(app, TrayIconState::Idle);
+-    emit_transcription_complete(app, empty_outcome(input_silent), sample_count, stop_time);
++    emit_transcription_complete(
++        app,
++        take,
++        empty_outcome(input_silent),
++        sample_count,
++        stop_time,
++    );
+ }
+ 
+ const CANCELLATION_POLL_INTERVAL: Duration = Duration::from_millis(25);
+@@ -109,6 +118,11 @@ const POST_PROCESS_TIMEOUT: Duration = Duration::from_secs(60);
+ /// doesn't reset the tray or hide the overlay of a newer one.
+ static RECORDING_SESSION: AtomicU64 = AtomicU64::new(0);
+ 
++/// The current take's id, for the status bus.
++pub fn current_recording_session() -> u64 {
++    RECORDING_SESSION.load(Ordering::SeqCst)
++}
++
+ /// Drop guard that finishes the transcription pipeline, including immediate
+ /// model unloading on early exits.
+ struct FinishGuard(AppHandle, Arc<TranscriptionManager>);
+@@ -738,6 +752,9 @@ impl ShortcutAction for TranscribeAction {
+         let binding_id = binding_id.to_string(); // Clone binding_id for the async task
+         let post_process = self.post_process;
+         let cancel_generation = rm.cancel_generation();
++        // The take this stop belongs to; no new one can start until the task
++        // below returns, so it is also what the paste thread's `session` reads.
++        let take = RECORDING_SESSION.load(Ordering::SeqCst);
+ 
+         tauri::async_runtime::spawn(async move {
+             let _guard = FinishGuard(ah.clone(), Arc::clone(&tm));
+@@ -770,7 +787,7 @@ impl ShortcutAction for TranscribeAction {
+                     // Tear down any streaming worker so its channel doesn't leak
+                     // and block the next start_stream.
+                     tm.cancel_stream();
+-                    finish_without_text(&ah, input_silent, 0, stop_time);
++                    finish_without_text(&ah, take, input_silent, 0, stop_time);
+                 } else {
+                     // Save WAV concurrently with transcription
+                     let sample_count = samples.len();
+@@ -886,7 +903,7 @@ impl ShortcutAction for TranscribeAction {
+                             };
+ 
+                             if final_text.is_empty() {
+-                                finish_without_text(&ah, input_silent, sample_count, stop_time);
++                                finish_without_text(&ah, take, input_silent, sample_count, stop_time);
+                             } else {
+                                 let ah_clone = ah.clone();
+                                 let paste_time = Instant::now();
+@@ -970,6 +987,7 @@ impl ShortcutAction for TranscribeAction {
+                                         }
+                                         emit_transcription_complete(
+                                             &ah_clone,
++                                            session,
+                                             outcome,
+                                             sample_count,
+                                             stop_time,
+@@ -982,6 +1000,7 @@ impl ShortcutAction for TranscribeAction {
+                                         set_tray_state(&ah, TrayIconState::Idle);
+                                         emit_transcription_complete(
+                                             &ah,
++                                            take,
+                                             TranscriptionOutcome::Failed,
+                                             sample_count,
+                                             stop_time,
+@@ -1024,6 +1043,7 @@ impl ShortcutAction for TranscribeAction {
+                             set_tray_state(&ah, TrayIconState::Idle);
+                             emit_transcription_complete(
+                                 &ah,
++                                take,
+                                 TranscriptionOutcome::Failed,
+                                 sample_count,
+                                 stop_time,
+@@ -1038,7 +1058,7 @@ impl ShortcutAction for TranscribeAction {
+                 utils::hide_recording_overlay(&ah);
+                 set_tray_state(&ah, TrayIconState::Idle);
+                 if !rm.was_cancelled_since(cancel_generation) {
+-                    emit_transcription_complete(&ah, TranscriptionOutcome::Empty, 0, stop_time);
++                    emit_transcription_complete(&ah, take, TranscriptionOutcome::Empty, 0, stop_time);
+                 }
+             }
+         });
+diff --git a/src-tauri/src/lib.rs b/src-tauri/src/lib.rs
+index 0c1cd4c..e02b8ed 100644
+--- a/src-tauri/src/lib.rs
++++ b/src-tauri/src/lib.rs
+@@ -27,6 +27,7 @@ mod secure_input;
+ mod settings;
+ mod shortcut;
+ mod signal_handle;
++mod status_bus;
+ mod system_languages;
+ mod transcription_coordinator;
+ mod transcription_hook;
+@@ -193,6 +194,8 @@ fn should_force_show_permissions_window(app: &AppHandle) -> bool {
+ }
+ 
+ fn initialize_core_logic(app_handle: &AppHandle) {
++    status_bus::start(app_handle);
++
+     // Note: Enigo (keyboard/mouse simulation) is NOT initialized here.
+     // The frontend is responsible for calling the `initialize_enigo` command
+     // after onboarding completes. This avoids triggering permission dialogs
+diff --git a/src-tauri/src/overlay.rs b/src-tauri/src/overlay.rs
+index 5e0c72d..600c7aa 100644
+--- a/src-tauri/src/overlay.rs
++++ b/src-tauri/src/overlay.rs
+@@ -822,6 +822,9 @@ pub fn update_overlay_enabled_cache(enabled: bool) {
+ }
+ 
+ pub fn emit_levels(app_handle: &AppHandle, levels: &[f32]) {
++    // The status bus has its own throttle and is independent of the overlay.
++    crate::status_bus::levels(levels);
++
+     // Skip emission when the overlay is disabled. The recording_overlay
+     // window is created at boot regardless of overlay_style, so without this
+     // guard a hidden overlay's WebKit subprocess still
+diff --git a/src-tauri/src/status_bus.rs b/src-tauri/src/status_bus.rs
+new file mode 100644
+index 0000000..606840d
+--- /dev/null
++++ b/src-tauri/src/status_bus.rs
+@@ -0,0 +1,355 @@
++//! Publishes the dictation state on the session bus so desktop shells can
++//! follow along (`com.pais.Handy.Status`). Linux only; elsewhere every
++//! function is a no-op.
++
++use crate::actions::TranscriptionOutcome;
++use crate::transcription_coordinator::RecordingPhase;
++use tauri::AppHandle;
++
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub enum BusState {
++    Idle,
++    Recording,
++    Transcribing,
++    Done,
++    Error,
++    Cancelled,
++}
++
++impl BusState {
++    pub fn as_str(&self) -> &'static str {
++        match self {
++            BusState::Idle => "idle",
++            BusState::Recording => "recording",
++            BusState::Transcribing => "transcribing",
++            BusState::Done => "done",
++            BusState::Error => "error",
++            BusState::Cancelled => "cancelled",
++        }
++    }
++
++}
++
++/// Whether the bus may move from `cur` to `next`. Several threads report
++/// events for one take in no fixed order, so a stale event must not undo a
++/// later one: `Stopped` only follows a recording (an outcome that raced ahead
++/// of it stays), and a cancel only interrupts work in flight.
++#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
++fn transition_allowed(cur: BusState, next: BusState) -> bool {
++    match next {
++        BusState::Transcribing => cur == BusState::Recording,
++        BusState::Cancelled => matches!(cur, BusState::Recording | BusState::Transcribing),
++        BusState::Idle | BusState::Recording | BusState::Done | BusState::Error => true,
++    }
++}
++
++/// What is published, plus which take (`RECORDING_SESSION` value) it is about.
++/// Outcomes arrive from threads that can outlive their take, so one is only
++/// applied while its take is still the current one.
++#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
++struct Published {
++    state: BusState,
++    locked: bool,
++    take: u64,
++}
++
++#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
++impl Published {
++    const fn new() -> Self {
++        Published {
++            state: BusState::Idle,
++            locked: false,
++            take: 0,
++        }
++    }
++
++    /// A take started (or was locked on): always applies. True if State changed.
++    fn recording(&mut self, take: u64) -> bool {
++        self.take = take;
++        self.advance(BusState::Recording)
++    }
++
++    /// A phase change or cancel of the current take. True if State changed.
++    fn advance(&mut self, next: BusState) -> bool {
++        if self.state == next || !transition_allowed(self.state, next) {
++            return false;
++        }
++        self.state = next;
++        true
++    }
++
++    /// How `take` ended. Ignored when a newer take has begun since.
++    fn outcome(&mut self, next: BusState, take: u64) -> bool {
++        take == self.take && self.advance(next)
++    }
++}
++
++pub fn state_for_phase(phase: RecordingPhase) -> BusState {
++    match phase {
++        RecordingPhase::Started | RecordingPhase::Locked => BusState::Recording,
++        RecordingPhase::Stopped => BusState::Transcribing,
++        RecordingPhase::Cancelled => BusState::Cancelled,
++    }
++}
++
++pub fn state_for_outcome(outcome: TranscriptionOutcome) -> BusState {
++    match outcome {
++        TranscriptionOutcome::Typed => BusState::Done,
++        TranscriptionOutcome::Empty
++        | TranscriptionOutcome::Silent
++        | TranscriptionOutcome::Failed => BusState::Error,
++    }
++}
++
++/// Minimum spacing between `Levels` signals (about 40 Hz at most).
++#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
++const LEVELS_INTERVAL_MS: u64 = 25;
++
++#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
++fn should_emit(last_ms: u64, now_ms: u64) -> bool {
++    now_ms.saturating_sub(last_ms) >= LEVELS_INTERVAL_MS
++}
++
++#[cfg(target_os = "linux")]
++mod imp {
++    use super::*;
++    use log::{debug, warn};
++    use std::collections::HashMap;
++    use std::sync::atomic::{AtomicU64, Ordering};
++    use std::sync::{Mutex, MutexGuard, OnceLock};
++    use std::time::Instant;
++    use zbus::blocking::{connection, Connection};
++    use zbus::zvariant::Value;
++
++    const NAME: &str = "com.pais.Handy.Status";
++    const PATH: &str = "/com/pais/Handy/Status";
++    const IFACE: &str = "com.pais.Handy.Status1";
++
++    /// The published values. Held across each update *and* its signal, so
++    /// the property and the last `PropertiesChanged` always agree.
++    static PUBLISHED: Mutex<Published> = Mutex::new(Published::new());
++    static LAST_LEVELS_MS: AtomicU64 = AtomicU64::new(0);
++    static EPOCH: OnceLock<Instant> = OnceLock::new();
++    static CONNECTION: OnceLock<Connection> = OnceLock::new();
++
++    fn published() -> MutexGuard<'static, Published> {
++        PUBLISHED.lock().unwrap_or_else(|e| e.into_inner())
++    }
++
++    struct Status;
++
++    #[zbus::interface(name = "com.pais.Handy.Status1")]
++    impl Status {
++        #[zbus(property)]
++        fn state(&self) -> &'static str {
++            published().state.as_str()
++        }
++
++        #[zbus(property)]
++        fn locked(&self) -> bool {
++            published().locked
++        }
++
++        #[zbus(signal)]
++        async fn levels(emitter: &zbus::object_server::SignalEmitter<'_>, levels: Vec<f64>)
++            -> zbus::Result<()>;
++    }
++
++    fn notify_changed(conn: &Connection, name: &str, value: Value<'_>) {
++        let changed: HashMap<&str, Value<'_>> = HashMap::from([(name, value)]);
++        let invalidated: Vec<&str> = Vec::new();
++        if let Err(e) = conn.emit_signal(
++            None::<&str>,
++            PATH,
++            "org.freedesktop.DBus.Properties",
++            "PropertiesChanged",
++            &(IFACE, changed, invalidated),
++        ) {
++            debug!("status bus: PropertiesChanged failed: {e}");
++        }
++    }
++
++    pub fn start(_app: &AppHandle) {
++        let built = connection::Builder::session()
++            .and_then(|b| b.name(NAME))
++            .and_then(|b| b.serve_at(PATH, Status))
++            .and_then(|b| b.build());
++        match built {
++            Ok(conn) => {
++                let _ = CONNECTION.set(conn);
++            }
++            Err(e) => warn!("status bus unavailable, continuing without it: {e}"),
++        }
++    }
++
++    fn publish_state(p: &Published) {
++        if let Some(conn) = CONNECTION.get() {
++            notify_changed(conn, "State", Value::from(p.state.as_str()));
++        }
++    }
++
++    pub fn set_state(state: BusState) {
++        let mut p = published();
++        if p.advance(state) {
++            publish_state(&p);
++        }
++    }
++
++    pub fn set_recording(take: u64) {
++        let mut p = published();
++        if p.recording(take) {
++            publish_state(&p);
++        }
++    }
++
++    pub fn set_outcome(state: BusState, take: u64) {
++        let mut p = published();
++        if p.outcome(state, take) {
++            publish_state(&p);
++        }
++    }
++
++    pub fn set_locked(locked: bool) {
++        let mut p = published();
++        if p.locked == locked {
++            return;
++        }
++        p.locked = locked;
++        if let Some(conn) = CONNECTION.get() {
++            notify_changed(conn, "Locked", Value::from(locked));
++        }
++    }
++
++    pub fn levels(levels: &[f32]) {
++        let Some(conn) = CONNECTION.get() else { return };
++        let now = EPOCH.get_or_init(Instant::now).elapsed().as_millis() as u64;
++        // The lock is held through the emit, so no signal can follow a state
++        // change away from Recording.
++        let p = published();
++        if p.state != BusState::Recording
++            || !should_emit(LAST_LEVELS_MS.load(Ordering::Relaxed), now)
++        {
++            return;
++        }
++        LAST_LEVELS_MS.store(now, Ordering::Relaxed);
++        let values: Vec<f64> = levels.iter().map(|v| f64::from(*v)).collect();
++        if let Err(e) = conn.emit_signal(None::<&str>, PATH, IFACE, "Levels", &values) {
++            debug!("status bus: Levels failed: {e}");
++        }
++    }
++}
++
++#[cfg(target_os = "linux")]
++pub use imp::{levels, set_locked, set_outcome, set_recording, set_state, start};
++
++#[cfg(not(target_os = "linux"))]
++pub fn start(_app: &AppHandle) {}
++#[cfg(not(target_os = "linux"))]
++pub fn set_state(_state: BusState) {}
++#[cfg(not(target_os = "linux"))]
++pub fn set_recording(_take: u64) {}
++#[cfg(not(target_os = "linux"))]
++pub fn set_outcome(_state: BusState, _take: u64) {}
++#[cfg(not(target_os = "linux"))]
++pub fn set_locked(_locked: bool) {}
++#[cfg(not(target_os = "linux"))]
++pub fn levels(_levels: &[f32]) {}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use crate::actions::TranscriptionOutcome as O;
++    use crate::transcription_coordinator::RecordingPhase as P;
++
++    #[test]
++    fn phase_mapping() {
++        assert_eq!(state_for_phase(P::Started), BusState::Recording);
++        assert_eq!(state_for_phase(P::Locked), BusState::Recording);
++        assert_eq!(state_for_phase(P::Stopped), BusState::Transcribing);
++        assert_eq!(state_for_phase(P::Cancelled), BusState::Cancelled);
++    }
++
++    #[test]
++    fn outcome_mapping() {
++        assert_eq!(state_for_outcome(O::Typed).as_str(), "done");
++        for o in [O::Empty, O::Silent, O::Failed] {
++            assert_eq!(state_for_outcome(o).as_str(), "error");
++        }
++    }
++
++    #[test]
++    fn levels_throttle() {
++        assert!(!should_emit(0, 20));
++        assert!(should_emit(0, 25));
++    }
++
++    #[test]
++    fn stale_outcome_is_ignored_by_a_newer_take() {
++        let mut p = Published::new();
++        assert!(p.recording(1));
++        assert!(p.advance(BusState::Transcribing));
++        // Take 2 starts while take 1's paste thread is still running.
++        assert!(p.recording(2));
++        assert!(!p.outcome(BusState::Done, 1));
++        assert_eq!(p.state, BusState::Recording);
++        // Take 2's own events still apply.
++        assert!(p.advance(BusState::Transcribing));
++        assert!(!p.outcome(BusState::Error, 1));
++        assert_eq!(p.state, BusState::Transcribing);
++        assert!(p.advance(BusState::Cancelled));
++        assert_eq!(p.state, BusState::Cancelled);
++    }
++
++    #[test]
++    fn stale_outcome_while_recording_keeps_stopped_and_cancel_working() {
++        let mut p = Published::new();
++        p.recording(1);
++        p.recording(2);
++        assert!(!p.outcome(BusState::Done, 1));
++        assert!(p.advance(BusState::Transcribing));
++        assert!(p.outcome(BusState::Done, 2));
++        assert_eq!(p.state, BusState::Done);
++    }
++
++    #[test]
++    fn early_outcome_of_the_same_take_is_not_overwritten_by_stopped() {
++        let mut p = Published::new();
++        p.recording(3);
++        assert!(p.outcome(BusState::Error, 3));
++        assert!(!p.advance(BusState::Transcribing));
++        assert_eq!(p.state, BusState::Error);
++    }
++
++    #[test]
++    fn stopped_never_overwrites_an_outcome() {
++        for cur in [BusState::Done, BusState::Error, BusState::Cancelled, BusState::Idle] {
++            assert!(!transition_allowed(cur, BusState::Transcribing), "{cur:?}");
++        }
++        assert!(transition_allowed(BusState::Recording, BusState::Transcribing));
++    }
++
++    #[test]
++    fn outcomes_and_new_takes_always_apply() {
++        for cur in [
++            BusState::Idle,
++            BusState::Recording,
++            BusState::Transcribing,
++            BusState::Done,
++            BusState::Error,
++            BusState::Cancelled,
++        ] {
++            for next in [BusState::Recording, BusState::Done, BusState::Error] {
++                assert!(transition_allowed(cur, next), "{cur:?} -> {next:?}");
++            }
++        }
++    }
++
++    #[test]
++    fn cancel_only_interrupts_work_in_flight() {
++        assert!(transition_allowed(BusState::Recording, BusState::Cancelled));
++        assert!(transition_allowed(BusState::Transcribing, BusState::Cancelled));
++        for cur in [BusState::Idle, BusState::Done, BusState::Error, BusState::Cancelled] {
++            assert!(!transition_allowed(cur, BusState::Cancelled), "{cur:?}");
++        }
++    }
++}
+diff --git a/src-tauri/src/transcription_coordinator.rs b/src-tauri/src/transcription_coordinator.rs
+index b557fad..c45ab25 100644
+--- a/src-tauri/src/transcription_coordinator.rs
++++ b/src-tauri/src/transcription_coordinator.rs
+@@ -35,6 +35,18 @@ pub struct RecordingStateEvent {
+ }
+ 
+ fn emit_recording_phase(app: &AppHandle, phase: RecordingPhase) {
++    match phase {
++        RecordingPhase::Started => crate::status_bus::set_locked(false),
++        RecordingPhase::Locked => crate::status_bus::set_locked(true),
++        RecordingPhase::Stopped | RecordingPhase::Cancelled => {}
++    }
++    match crate::status_bus::state_for_phase(phase) {
++        // Started/Locked follow `start`, which already bumped the session.
++        crate::status_bus::BusState::Recording => {
++            crate::status_bus::set_recording(crate::actions::current_recording_session())
++        }
++        state => crate::status_bus::set_state(state),
++    }
+     if let Err(e) = (RecordingStateEvent { phase }).emit(app) {
+         warn!("Failed to emit recording state {phase:?}: {e}");
+     }
+diff --git a/src-tauri/src/utils.rs b/src-tauri/src/utils.rs
+index 180ff6f..7c082eb 100644
+--- a/src-tauri/src/utils.rs
++++ b/src-tauri/src/utils.rs
+@@ -221,6 +221,9 @@ unsafe fn process_integrity_level(
+ pub fn cancel_current_operation(app: &AppHandle) {
+     info!("Initiating operation cancellation...");
+ 
++    // Only takes effect while recording or transcribing.
++    crate::status_bus::set_state(crate::status_bus::BusState::Cancelled);
++
+     // Unregister the cancel shortcut asynchronously
+     shortcut::unregister_cancel_shortcut(app);
+ 

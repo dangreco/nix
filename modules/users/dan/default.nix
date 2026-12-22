@@ -63,6 +63,7 @@ in
           zed.enable = true;
           croc.enable = true;
           omp.enable = true;
+          dictation.enable = true;
         };
 
         my.omp.llm = {
@@ -93,7 +94,6 @@ in
           ];
         };
         my.omp.settings.modelRoles.judge = lib.mkDefault "gemini-decisions/gemini-decision-1";
-        my.omp.router.enable = true;
 
         programs.git = {
           enable = true;

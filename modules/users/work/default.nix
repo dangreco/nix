@@ -46,6 +46,7 @@ in
             zed.enable = true;
             omp.enable = true;
             gitid.enable = true;
+            dictation.enable = true;
           };
 
           # Own client key for llm.dangre.co (separate from dan's, revocable on its own).
@@ -76,7 +77,6 @@ in
             ];
           };
           my.omp.settings.modelRoles.judge = lib.mkDefault "gemini-decisions/gemini-decision-1";
-          my.omp.router.enable = true;
 
           # Extra config from the sops-held git-credentials file and an unmanaged config.local.
           # useConfigOnly: outside a gitid-mapped directory git refuses to commit instead of

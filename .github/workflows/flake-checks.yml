@@ -41,6 +41,12 @@ jobs:
           # cache.nixos.org, and the resumed downloads then failed with HTTP 416.
           extra_nix_config: |
             http2 = false
+      # `flake check --no-build` evaluates with a read-only store: a source path is
+      # hashed but not copied, so a .nix file imported from one fails as "not valid"
+      # on a fresh runner. bun2nix (Handy's frontend deps) imports its
+      # cache-entry-creator/deps.nix that way; instantiating Handy copies it first.
+      - name: Copy sources imported during evaluation
+        run: nix eval --raw .#packages.x86_64-linux.handy.drvPath > /dev/null
       - name: Evaluate every check and host
         run: nix flake check --no-build
       # Heavy checks follow a naming convention: host-* (dev/hosts-check.nix) and

@@ -1,0 +1,55 @@
+/* Capsule: GNOME screencast-indicator style pill. Colours per state; St
+   cross-fades the background on class change via transition-duration. */
+
+.dictation-button {
+  margin: 0;
+}
+
+.dictation-viewport {
+  padding-right: 3px;
+}
+
+.dictation-capsule {
+  height: 24px;
+  border-radius: 12px;
+  padding: 0 10px;
+  spacing: 7px;
+  color: #ffffff;
+  background-color: #e01b24;
+  transition-duration: 350ms;
+}
+
+.dictation-capsule.recording {
+  background-color: #e01b24;
+}
+
+/* recording (#e01b24) mixed 70% with #3d3846; St CSS has no color-mix() */
+.dictation-capsule.transcribing {
+  background-color: #af242e;
+}
+
+.dictation-capsule.done {
+  background-color: -st-accent-color;
+}
+
+.dictation-capsule.error {
+  background-color: #5e5c64;
+}
+
+.dictation-icon {
+  icon-size: 16px;
+}
+
+.dictation-bar {
+  border-radius: 2px;
+  background-color: #ffffff;
+}
+
+.dictation-timer {
+  min-width: 30px;
+  text-align: right;
+  font-size: 13.5px;
+  font-feature-settings: "tnum";
+  letter-spacing: 0.135px;
+  color: #ffffff;
+}
