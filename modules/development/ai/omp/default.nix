@@ -1,7 +1,8 @@
 _: {
-  # Upstream omp, installed per user into ~/.local/bin. The host turns it on
-  # (my.omp.enable); each user who opts in (home-manager.users.<name>.my.omp.enable)
-  # gets the install service and settings.
+  # Upstream omp, installed per user into ~/.local/share/omp/bin (off PATH; `omp`
+  # is the sandboxed launcher from ./sandbox.nix, `omp-host` runs it directly).
+  # The host turns it on (my.omp.enable); each user who opts in
+  # (home-manager.users.<name>.my.omp.enable) gets the install service and settings.
   flake.modules.nixos.base =
     {
       config,
@@ -41,8 +42,8 @@ _: {
               wants = [ "network-online.target" ];
               after = [ "network-online.target" ];
               unitConfig = {
-                RequiresMountsFor = "${home}/.local/bin";
-                ConditionPathExists = "!${home}/.local/bin/omp";
+                RequiresMountsFor = "${home}/.local/share/omp";
+                ConditionPathExists = "!${home}/.local/share/omp/bin/omp";
                 StartLimitIntervalSec = 0;
               };
               serviceConfig = {
@@ -185,6 +186,15 @@ _: {
       mcpServers = baseMcpServers // cfg.mcpServers;
       mcpSrc = pkgs.writeText "omp-mcp.json" (builtins.toJSON mcpServers);
 
+      # The upstream binary, unsandboxed: updates, interactive logins, debugging the
+      # jail and work it can't do.
+      ompHost = pkgs.writeShellApplication {
+        name = "omp-host";
+        text = ''
+          exec ${lib.escapeShellArg cfg.binary} "$@"
+        '';
+      };
+
       # With sops secrets declared, the files are rendered as sops-nix templates
       # (placeholders substituted) once sops-nix.service has decrypted them.
       # Without, the sources are plain store files.
@@ -238,6 +248,16 @@ _: {
         enable = lib.mkEnableOption "upstream omp";
 
         router.enable = lib.mkEnableOption "judge-driven routing across configured chat models";
+
+        binary = lib.mkOption {
+          type = lib.types.str;
+          readOnly = true;
+          default = "${config.home.homeDirectory}/.local/share/omp/bin/omp";
+          description = ''
+            The upstream omp binary, installed and self-updated off PATH. `omp-host`
+            runs it directly; `omp` runs it inside the sandbox.
+          '';
+        };
 
         settings = lib.mkOption {
           type = lib.types.attrsOf lib.types.anything;
@@ -348,7 +368,45 @@ _: {
           }
         );
 
-        home.packages = [ sync ];
+        home.packages = [
+          sync
+          ompHost
+        ];
+
+        # Inside the jail omp can't update itself (auto-update is off there and the
+        # binary is read-only), so updates come from omp-host: its own auto-update
+        # plus this daily run.
+        systemd.user.services.omp-update = {
+          Unit.Description = "Update the upstream omp binary";
+          Service = {
+            Type = "oneshot";
+            ExecStart = "${lib.getExe ompHost} update";
+          };
+        };
+        systemd.user.timers.omp-update = {
+          Unit.Description = "Daily omp update";
+          Timer = {
+            OnCalendar = "daily";
+            Persistent = true;
+          };
+          Install.WantedBy = [ "timers.target" ];
+        };
+
+        # Earlier installs put the binary in ~/.local/bin; move it to cfg.binary (or
+        # drop it when the install service already put a fresh one there).
+        home.activation.ompBinaryMigrate = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+          old="$HOME/.local/bin/omp"
+          new=${lib.escapeShellArg cfg.binary}
+          if [ -f "$old" ] && [ ! -L "$old" ]; then
+            if [ -e "$new" ]; then
+              run rm -f "$old"
+            else
+              run mkdir -p "$(dirname "$new")"
+              run mv "$old" "$new"
+            fi
+            run rm -f "$HOME/.local/bin/omp.lock"
+          fi
+        '';
 
         # Always-apply rules (subagents included); the worktree layout and cleanup
         # they describe, and the global `.superpowers/` ignore, come from
@@ -378,9 +436,10 @@ _: {
           Install.WantedBy = [ "default.target" ];
         };
 
-        # omp's state; the binary sits in ~/.local/bin, persisted in storage/impermanence.
+        # omp's state and the upstream binary.
         home.persistence."/persist".directories = [
           ".omp"
+          ".local/share/omp"
         ];
       };
     };
