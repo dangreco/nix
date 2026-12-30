@@ -115,7 +115,7 @@ To prefer some models over others, or to stop using some entirely, list
 provider is the key under `providers` in `models.yml`:
 
 ```yaml
-priority: [personal/*, llm/sonnet, llm/haiku, llm/claude-*, llm/gpt-*]
+priority: [personal/*, llm/sonnet, llm/haiku, llm/claude-*]
 exclude: [llm/opus, llm/claude-opus-*]
 ```
 
@@ -155,7 +155,7 @@ added directly to live `config.yml` also survive activation. Managed plugins
 still require changing their Nix option to disable them.
 
 Fallback chains are composed from the **merged catalog**, including local
-providers as both sources and targets. The three proxy accounts remain distinct;
+providers as both sources and targets. Proxy models are grouped by upstream account;
 each other provider name is treated as another account. The generator selects
 compatible alternatives using tiers, image support and declared context capacity.
 Unprofiled models use conservative `smart` ordering for fallbacks, but remain
@@ -261,8 +261,9 @@ the judge failed. If the default itself cannot be selected, the UI explicitly sa
 so and keeps the current model, leaving OMP's inference recovery available. If
 there are no usable chat credentials anywhere, routing cannot manufacture access.
 
-Inference failure is separate: `llm.nix` supplies baseline chains covering all three
-proxy accounts for every declared proxy chat model. `omp-sync-config` extends these
+Inference failure is separate: `llm.nix` supplies baseline chains covering every
+other upstream account for each declared proxy chat model. The proxy serves only the
+Anthropic account today, so those chains are empty. `omp-sync-config` extends them
 with compatible local providers and creates chains for custom models as well.
 Same-tier replacements come first, then stronger, then weaker tiers when an account
 lacks an equivalent. Image support is preserved; within a tier sufficient declared
@@ -270,8 +271,8 @@ context is preferred, and remaining ties go to the model declared first in the
 catalog: declare each family newest first, as `llm.nix` does. `priority` then
 reorders each generated chain and `exclude` removes models from it (see
 [Priority and exclusions](#priority-and-exclusions)). A smaller-window fallback can
-still require OMP compaction or be unusable for a very large conversation. The three
-proxy accounts share one CLIProxyAPI endpoint: only a genuinely independent local
+still require OMP compaction or be unusable for a very large conversation. All proxy
+models share one CLIProxyAPI endpoint: only a genuinely independent local
 provider can cover that proxy/tunnel outage. Explicit local chains take precedence,
 as described above.
 
@@ -305,7 +306,7 @@ input tokens even though Decisions generates zero output tokens.
 
 ## Capability and benchmark evidence
 
-Research snapshot: **2026-11-21**. `_router/profiles.json` contains all 34 chat-model
+Research snapshot: **2026-11-21**. `_router/profiles.json` contains all 13 chat-model
 profiles, exact numeric observations, units, run/setup notes, source URLs and
 benchmark definitions. It is a checked-in snapshot, not a live benchmark scraper.
 Model membership is dynamic; researched evidence and policy tiers are maintained
@@ -322,13 +323,6 @@ v4.1, v4.1.1 and v5.0.1 are not interchangeable.
 
 Proxy caveats:
 
-- Coding Plan maps `glm-5.2` and `glm-5.1` to GLM-5.3, and `glm-5-turbo` and `glm-4.7`
-  to GLM-5.3-Flash. Their policy tiers follow the documented backend; original-name
-  benchmarks are not attached to those aliases.
-- Exact Coding Plan mappings for `glm-5`, `glm-4.6`, `glm-4.5`, and `glm-4.5-air`
-  remain unverified. Their tiers are provisional and their scores are omitted.
-- `codex-auto-review` has unresolved backend identity and no directly attributable
-  published scores.
 - Research raised a near-term retirement warning for Opus 4.5 (2026-11-24).
   This change does not remove catalog entries; inference fallback covers a rejection.
 
@@ -349,27 +343,6 @@ Proxy caveats:
 | `claude-sonnet-4-6` | average | 3 sourced observations |
 | `haiku` | dumb | 8 sourced observations |
 | `claude-haiku-4-5-20251001` | dumb | 6 sourced observations |
-| `gpt-6.2-astra` | genius | 3 sourced observations |
-| `gpt-6.2-sol` | smart | 3 sourced observations |
-| `gpt-6.1-sol` | smart | 1 sourced observations |
-| `gpt-6.1-terra` | average | 2 sourced observations |
-| `gpt-6-astra` | genius | 5 sourced observations |
-| `gpt-6-sol` | average | 5 sourced observations |
-| `gpt-6-luna` | dumb | 2 sourced observations |
-| `gpt-5.6-sol` | smart | 3 sourced observations |
-| `gpt-5.6-terra` | average | 3 sourced observations |
-| `gpt-5.6-luna` | dumb | 2 sourced observations |
-| `codex-auto-review` | average | No directly attributable numeric scores |
-| `glm-5.3` | smart | 13 sourced observations |
-| `glm-5.3-flash` | average | 4 sourced observations |
-| `glm-5.2` | smart | Backend alias: glm-5.3 |
-| `glm-5.1` | smart | Backend alias: glm-5.3 |
-| `glm-5-turbo` | average | Backend alias: glm-5.3-flash |
-| `glm-5` | average | No directly attributable numeric scores |
-| `glm-4.7` | average | Backend alias: glm-5.3-flash |
-| `glm-4.6` | average | No directly attributable numeric scores |
-| `glm-4.5` | average | No directly attributable numeric scores |
-| `glm-4.5-air` | dumb | No directly attributable numeric scores |
 
 ## Benchmark glossary
 
@@ -377,14 +350,6 @@ Each name below matches the exact label used in the score rows. Variants are kep
 separate even when they share a family description. Percentages generally mean
 success/accuracy; Elo and composite index points have their own scales. Consult
 the score row for units and the precise run conditions.
-
-### AA-3D Elo
-
-Human-judged blind preference for interactive 3D experiences.
-
-**Caveat:** Elo from one AA run; small sample. The score row preserves the exact reported version, units, setup and source.
-
-[Source](https://artificialanalysis.ai/articles/openai-has-the-2-model-in-the-intelligence-index-with-the-release-of-gpt-6-2-astra-and-gpt-6-2-sol)
 
 ### AA-Briefcase
 
@@ -402,63 +367,7 @@ Long-horizon knowledge work Elo (AA).
 
 [Source](https://artificialanalysis.ai/articles/claude-opus-5-5)
 
-### AA-Robotics v0.1
-
-AA research-preview robotics planning and action tasks.
-
-**Caveat:** Research preview, task set still expanding per AA. The score row preserves the exact reported version, units, setup and source.
-
-[Source](https://artificialanalysis.ai/articles/openai-has-the-2-model-in-the-intelligence-index-with-the-release-of-gpt-6-2-astra-and-gpt-6-2-sol)
-
-### Agents' Last Exam
-
-Agentic exam benchmark; Z.AI uses ALE-CLI (105 tasks, Claude Code harness).
-
-**Caveat:** Names vary across vendors (Agents' Last Exam v1.1, Agents' Last Exam ALE-CLI, Agent's Last Exam pass rate). Compare only within the same name and version. The score row preserves the exact reported version, units, setup and source.
-
-[Source](https://z.ai/blog/glm-5.3)
-
-### Agents' Last Exam ALE-CLI
-
-Agentic exam benchmark; Z.AI uses ALE-CLI (105 tasks, Claude Code harness).
-
-**Caveat:** Names vary across vendors (Agents' Last Exam v1.1, Agents' Last Exam ALE-CLI, Agent's Last Exam pass rate). Compare only within the same name and version. The score row preserves the exact reported version, units, setup and source.
-
-[Source](https://z.ai/blog/glm-5.3)
-
-### Agents' Last Exam v1.1
-
-Agentic exam benchmark; Z.AI uses ALE-CLI (105 tasks, Claude Code harness).
-
-**Caveat:** Names vary across vendors (Agents' Last Exam v1.1, Agents' Last Exam ALE-CLI, Agent's Last Exam pass rate). Compare only within the same name and version. The score row preserves the exact reported version, units, setup and source.
-
-[Source](https://z.ai/blog/glm-5.3)
-
-### Artificial Analysis Coding Agent Index
-
-AA coding harness index (DeepSWE, Terminal-Bench v2, SWE-Atlas-QnA in the July article).
-
-**Caveat:** Version and harness changed between reports. Only compare within one article. The score row preserves the exact reported version, units, setup and source.
-
-[Source](https://artificialanalysis.ai/articles/gpt-5-6-has-landed)
-
 ### Artificial Analysis Intelligence Index
-
-Composite measure of general reasoning, knowledge and agentic work across the suites in that index version; index points are not percent accuracy.
-
-**Caveat:** Versions differ: v4.1 (GPT-5.6 article, July 2026), v4.1.1 (OpenAI table), v5.0.1 (current AA model pages). Scores across versions are not comparable. AA reports max effort unless noted. The score row preserves the exact reported version, units, setup and source.
-
-[Source](https://artificialanalysis.ai/evaluations/artificial-analysis-intelligence-index)
-
-### Artificial Analysis Intelligence Index v4.1
-
-Composite measure of general reasoning, knowledge and agentic work across the suites in that index version; index points are not percent accuracy.
-
-**Caveat:** Versions differ: v4.1 (GPT-5.6 article, July 2026), v4.1.1 (OpenAI table), v5.0.1 (current AA model pages). Scores across versions are not comparable. AA reports max effort unless noted. The score row preserves the exact reported version, units, setup and source.
-
-[Source](https://artificialanalysis.ai/evaluations/artificial-analysis-intelligence-index)
-
-### Artificial Analysis Intelligence Index v4.1.1
 
 Composite measure of general reasoning, knowledge and agentic work across the suites in that index version; index points are not percent accuracy.
 
@@ -474,39 +383,7 @@ Composite measure of general reasoning, knowledge and agentic work across the su
 
 [Source](https://artificialanalysis.ai/evaluations/artificial-analysis-intelligence-index)
 
-### Artificial Analysis Intelligence Index v5.0.1
-
-Composite measure of general reasoning, knowledge and agentic work across the suites in that index version; index points are not percent accuracy.
-
-**Caveat:** Versions differ: v4.1 (GPT-5.6 article, July 2026), v4.1.1 (OpenAI table), v5.0.1 (current AA model pages). Scores across versions are not comparable. AA reports max effort unless noted. The score row preserves the exact reported version, units, setup and source.
-
-[Source](https://artificialanalysis.ai/evaluations/artificial-analysis-intelligence-index)
-
 ### AutomationBench
-
-End-to-end business workflow pass rate.
-
-**Caveat:** Opus 5 card says 26.0, Opus 5.5 card says 26.9 for the same model. The score row preserves the exact reported version, units, setup and source.
-
-[Source](https://www-cdn.anthropic.com/fc1b44717c85dc068bc6ba5024219938094694bd/Claude%20Opus%205.5%20System%20Card.pdf)
-
-### AutomationBench 1.0.6
-
-End-to-end business workflow pass rate.
-
-**Caveat:** Opus 5 card says 26.0, Opus 5.5 card says 26.9 for the same model. The score row preserves the exact reported version, units, setup and source.
-
-[Source](https://www-cdn.anthropic.com/fc1b44717c85dc068bc6ba5024219938094694bd/Claude%20Opus%205.5%20System%20Card.pdf)
-
-### AutomationBench v1.0.6
-
-End-to-end business workflow pass rate.
-
-**Caveat:** Opus 5 card says 26.0, Opus 5.5 card says 26.9 for the same model. The score row preserves the exact reported version, units, setup and source.
-
-[Source](https://www-cdn.anthropic.com/fc1b44717c85dc068bc6ba5024219938094694bd/Claude%20Opus%205.5%20System%20Card.pdf)
-
-### AutomationBench-AA
 
 End-to-end business workflow pass rate.
 
@@ -546,22 +423,6 @@ Multi-file ambiguous coding tasks from real Cursor sessions.
 
 [Source](https://www.anthropic.com/claude-sonnet-5-5)
 
-### CursorBench 4.1
-
-Multi-file ambiguous coding tasks from real Cursor sessions.
-
-**Caveat:** Versions 3.2 and 4.0 are not comparable. The score row preserves the exact reported version, units, setup and source.
-
-[Source](https://www.anthropic.com/claude-sonnet-5-5)
-
-### CyberGym
-
-Vulnerability discovery from white-box source (1,507 tasks for Z.AI).
-
-**Caveat:** Z.AI harness with no web tools; setup differs from other cyber benchmarks. The score row preserves the exact reported version, units, setup and source.
-
-[Source](https://z.ai/blog/glm-5.3)
-
 ### DeepSWE v1.1
 
 Long-horizon software engineering in real codebases.
@@ -569,14 +430,6 @@ Long-horizon software engineering in real codebases.
 **Caveat:** OpenAI-reported launch numbers at max effort; not independently run here. The score row preserves the exact reported version, units, setup and source.
 
 [Source](https://deepswe.datacurve.ai/)
-
-### ExploitBench
-
-Turning known V8/Chrome vulnerabilities into code execution.
-
-**Caveat:** Measured without production safeguards; results may be inflated by public historical vulnerabilities. The score row preserves the exact reported version, units, setup and source.
-
-[Source](https://openai.com/index/gpt-6-astra/)
 
 ### FrontierCode 1.1 (Main)
 
@@ -602,54 +455,6 @@ Whether an agent's code change would be merged (Cognition).
 
 [Source](https://www.anthropic.com/claude-sonnet-5-5)
 
-### FrontierCode 2.0
-
-Long-horizon software-engineering benchmarks. FrontierCode 2.0 (Google) and FrontierSWE v2 (Google Argon) are not the same as Z.AI's FrontierSWE (Proximal dominance score).
-
-**Caveat:** Names overlap across vendors. Do not merge rows. The score row preserves the exact reported version, units, setup and source.
-
-[Source](https://z.ai/blog/glm-5.3)
-
-### FrontierSWE
-
-Long-horizon software-engineering benchmarks. FrontierCode 2.0 (Google) and FrontierSWE v2 (Google Argon) are not the same as Z.AI's FrontierSWE (Proximal dominance score).
-
-**Caveat:** Names overlap across vendors. Do not merge rows. The score row preserves the exact reported version, units, setup and source.
-
-[Source](https://z.ai/blog/glm-5.3)
-
-### FrontierSWE v2
-
-Long-horizon software-engineering benchmarks. FrontierCode 2.0 (Google) and FrontierSWE v2 (Google Argon) are not the same as Z.AI's FrontierSWE (Proximal dominance score).
-
-**Caveat:** Names overlap across vendors. Do not merge rows. The score row preserves the exact reported version, units, setup and source.
-
-[Source](https://z.ai/blog/glm-5.3)
-
-### GDM-MRCR v2 (8-needle)
-
-Long-context multi-needle retrieval.
-
-**Caveat:** Report by context bucket (128k average, 1M pointwise). The score row preserves the exact reported version, units, setup and source.
-
-[Source](https://deepmind.google/models/model-cards/gemini-3-1-flash-lite/)
-
-### GDP.PDF
-
-Expert PDF document comprehension benchmark.
-
-**Caveat:** Different row from the Gemini 3.8 Flash card's GDP.PDF (same name, different run). The score row preserves the exact reported version, units, setup and source.
-
-[Source](https://artificialanalysis.ai/articles/gemini-4-neon-intelligence-gain)
-
-### GDP.pdf
-
-Expert PDF document comprehension benchmark.
-
-**Caveat:** Different row from the Gemini 3.8 Flash card's GDP.PDF (same name, different run). The score row preserves the exact reported version, units, setup and source.
-
-[Source](https://artificialanalysis.ai/articles/gemini-4-neon-intelligence-gain)
-
 ### GDPval-AA
 
 Artificial Analysis Elo on real professional tasks.
@@ -673,38 +478,6 @@ Artificial Analysis Elo on real professional tasks.
 **Caveat:** v2 vs v2.1 vs earlier versions are not comparable. The score row preserves the exact reported version, units, setup and source.
 
 [Source](https://artificialanalysis.ai/evaluations/gdpval-aa)
-
-### GraphWalks
-
-Long-context graph traversal (BFS F1) at stated context lengths.
-
-**Caveat:** Context-length bucket matters (128k vs 256k-1M). The score row preserves the exact reported version, units, setup and source.
-
-[Source](https://deepmind.google/models/model-cards/gemini-4-neon/)
-
-### HLE w/ Tools
-
-Humanity's Last Exam variants.
-
-**Caveat:** Tool access, subsets and judge differ. Do not merge. The score row preserves the exact reported version, units, setup and source.
-
-[Source](https://z.ai/blog/glm-5.3)
-
-### HLE-Diamond
-
-Humanity's Last Exam variants.
-
-**Caveat:** Tool access, subsets and judge differ. Do not merge. The score row preserves the exact reported version, units, setup and source.
-
-[Source](https://z.ai/blog/glm-5.3)
-
-### HLE-Verified
-
-Humanity's Last Exam variants.
-
-**Caveat:** Tool access, subsets and judge differ. Do not merge. The score row preserves the exact reported version, units, setup and source.
-
-[Source](https://z.ai/blog/glm-5.3)
 
 ### HealthBench Professional
 
@@ -738,14 +511,6 @@ Computer-use benchmarks.
 
 [Source](https://deepmind.google/models/model-cards/gemini-4-hydrogen/)
 
-### OSWorld 2.0 offline (partial)
-
-Computer-use benchmarks.
-
-**Caveat:** Versions and subsets differ (offline subset, partial score, batch tools). Do not merge. The score row preserves the exact reported version, units, setup and source.
-
-[Source](https://deepmind.google/models/model-cards/gemini-4-hydrogen/)
-
 ### OSWorld 2.1
 
 Computer-use benchmarks.
@@ -762,22 +527,6 @@ Computer-use benchmarks.
 
 [Source](https://deepmind.google/models/model-cards/gemini-4-hydrogen/)
 
-### OSWorld-2.0
-
-Computer-use benchmarks.
-
-**Caveat:** Versions and subsets differ (offline subset, partial score, batch tools). Do not merge. The score row preserves the exact reported version, units, setup and source.
-
-[Source](https://deepmind.google/models/model-cards/gemini-4-hydrogen/)
-
-### OSWorld-2.1
-
-Computer-use benchmarks.
-
-**Caveat:** Versions and subsets differ (offline subset, partial score, batch tools). Do not merge. The score row preserves the exact reported version, units, setup and source.
-
-[Source](https://deepmind.google/models/model-cards/gemini-4-hydrogen/)
-
 ### OSWorld-Verified
 
 Computer-use benchmarks.
@@ -785,14 +534,6 @@ Computer-use benchmarks.
 **Caveat:** Versions and subsets differ (offline subset, partial score, batch tools). Do not merge. The score row preserves the exact reported version, units, setup and source.
 
 [Source](https://deepmind.google/models/model-cards/gemini-4-hydrogen/)
-
-### SWE-Bench Pro (Public)
-
-Harder real-repository SWE-bench variant.
-
-**Caveat:** Not comparable to Verified. The score row preserves the exact reported version, units, setup and source.
-
-[Source](https://assets.claude.com/b514064af1408018e64b1ad24e7d5e75850b4ffd.pdf)
 
 ### SWE-bench Multilingual
 
@@ -842,14 +583,6 @@ Agentic multi-step tasks in a terminal: coding, debugging, tooling and system op
 
 [Source](https://www.anthropic.com/claude-sonnet-5-5)
 
-### Terminal-Bench 3.0
-
-Agentic multi-step tasks in a terminal: coding, debugging, tooling and system operations. Score is successful task completion; each version is a different task set.
-
-**Caveat:** Compare only the same benchmark version, harness, effort, time budget and scoring policy. Vendor and independent runs differ. The score row preserves the exact reported version, units, setup and source.
-
-[Source](https://www.anthropic.com/claude-sonnet-5-5)
-
 ### Terminal-Bench 4.0
 
 Agentic multi-step tasks in a terminal: coding, debugging, tooling and system operations. Score is successful task completion; each version is a different task set.
@@ -866,14 +599,6 @@ Agentic multi-step tasks in a terminal: coding, debugging, tooling and system op
 
 [Source](https://www.anthropic.com/claude-sonnet-5-5)
 
-### Terminal-Bench 4.1
-
-Agentic multi-step tasks in a terminal: coding, debugging, tooling and system operations. Score is successful task completion; each version is a different task set.
-
-**Caveat:** Compare only the same benchmark version, harness, effort, time budget and scoring policy. Vendor and independent runs differ. The score row preserves the exact reported version, units, setup and source.
-
-[Source](https://www.anthropic.com/claude-sonnet-5-5)
-
 ### Terminal-Bench-Science 0.1
 
 Agentic scientific research tasks.
@@ -882,53 +607,6 @@ Agentic scientific research tasks.
 
 [Source](https://www.anthropic.com/claude-fable-and-mythos-5-1)
 
-### Terminal-bench 2.1
-
-Agentic multi-step tasks in a terminal: coding, debugging, tooling and system operations. Score is successful task completion; each version is a different task set.
-
-**Caveat:** Compare only the same benchmark version, harness, effort, time budget and scoring policy. Vendor and independent runs differ. The score row preserves the exact reported version, units, setup and source.
-
-[Source](https://www.anthropic.com/claude-sonnet-5-5)
-
-### Terminal-bench 4.0
-
-Agentic multi-step tasks in a terminal: coding, debugging, tooling and system operations. Score is successful task completion; each version is a different task set.
-
-**Caveat:** Compare only the same benchmark version, harness, effort, time budget and scoring policy. Vendor and independent runs differ. The score row preserves the exact reported version, units, setup and source.
-
-[Source](https://www.anthropic.com/claude-sonnet-5-5)
-
-### Terminal-bench 4.1
-
-Agentic multi-step tasks in a terminal: coding, debugging, tooling and system operations. Score is successful task completion; each version is a different task set.
-
-**Caveat:** Compare only the same benchmark version, harness, effort, time budget and scoring policy. Vendor and independent runs differ. The score row preserves the exact reported version, units, setup and source.
-
-[Source](https://www.anthropic.com/claude-sonnet-5-5)
-
-### Toolathlon Verified
-
-Tool-use benchmark, pass@1 averaged over 3 runs (Z.AI).
-
-**Caveat:** Z.AI-run via official service. The score row preserves the exact reported version, units, setup and source.
-
-[Source](https://z.ai/blog/glm-5.3)
-
-### Z.ai Code Bench (in-house)
-
-Z.AI private coding-agent benchmark across effort levels (task completion and checklist accuracy).
-
-**Caveat:** Private, in-house. Version not stated for 5.3 page; Flash page cites v1.0 on Claude Code 2.1.207. Not publicly reproducible. The score row preserves the exact reported version, units, setup and source.
-
-[Source](https://z.ai/blog/glm-5.3)
-
-### Z.ai Code Bench v1.0
-
-Z.AI private coding-agent benchmark across effort levels (task completion and checklist accuracy).
-
-**Caveat:** Private, in-house. Version not stated for 5.3 page; Flash page cites v1.0 on Claude Code 2.1.207. Not publicly reproducible. The score row preserves the exact reported version, units, setup and source.
-
-[Source](https://z.ai/blog/glm-5.3)
 
 ## Verification
 
