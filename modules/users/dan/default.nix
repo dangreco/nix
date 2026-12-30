@@ -110,6 +110,22 @@ in
           };
         };
 
+        # Homelab keys live in 1Password (the global IdentityAgent); naming the public
+        # half makes ssh offer exactly that agent key, so the private files can go.
+        programs.ssh.settings = {
+          "192.168.20.20" = {
+            IdentityFile = [
+              "~/.ssh/ha_config.pub"
+              "~/.ssh/opi5plus.pub"
+            ];
+            IdentitiesOnly = "yes";
+          };
+          "192.168.20.30 192.168.20.88" = {
+            IdentityFile = "~/.ssh/opi5plus.pub";
+            IdentitiesOnly = "yes";
+          };
+        };
+
         sops = {
           age.keyFile = "/run/secrets/users/dan/age-key";
           defaultSopsFile = self + "/secrets/users/dan.yaml";
