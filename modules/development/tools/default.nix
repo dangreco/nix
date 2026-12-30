@@ -10,10 +10,43 @@ _: {
       pkgs,
       ...
     }:
+    let
+      packages = with pkgs; [
+        tree
+        yq-go
+        hyperfine
+        dust
+        duf
+        procs
+        xh
+        uv # provides uvx
+        python3
+        # Headless browsing for coding agents (omp drives it over CDP);
+        # the nix package puts a real `chromium` binary on PATH, unlike flatpak.
+        chromium
+      ];
+      p = config.programs;
+    in
     {
       options.my.devTools.enable = lib.mkEnableOption "everyday command-line development tools";
 
       config = lib.mkIf config.my.devTools.enable {
+        # The same tools on the PATH of the sandboxed omp (../ai/omp/sandbox.nix).
+        my.omp.sandbox.extraAllowedPackages = packages ++ [
+          p.ripgrep.package
+          p.fd.package
+          p.bat.package
+          p.jq.package
+          p.btop.package
+          p.lazygit.package
+          p.eza.package
+          p.fzf.package
+          p.zoxide.package
+          p.direnv.package
+          p.direnv.nix-direnv.package
+          p.delta.package
+          p.tealdeer.package
+        ];
         # The NixOS side makes fish the login shell, but Home Manager only writes the shell
         # integrations of the programs below when its own fish module is on.
         programs.fish.enable = true;
@@ -59,20 +92,7 @@ _: {
           };
         };
 
-        home.packages = with pkgs; [
-          tree
-          yq-go
-          hyperfine
-          dust
-          duf
-          procs
-          xh
-          uv # provides uvx
-          python3
-          # Headless browsing for coding agents (omp drives it over CDP);
-          # the nix package puts a real `chromium` binary on PATH, unlike flatpak.
-          chromium
-        ];
+        home.packages = packages;
 
         # Downloaded interpreters are generic Linux binaries that do not run on NixOS
         # without nix-ld; use the Nix-provided python3 instead.

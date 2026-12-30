@@ -78,6 +78,10 @@ in
           };
           my.omp.settings.modelRoles.judge = lib.mkDefault "gemini-decisions/gemini-decision-1";
 
+          # Push credentials for git in the sandboxed omp (its home is masked, so the
+          # include below doesn't resolve there).
+          my.omp.sandbox.gitCredentialsFile = config.sops.secrets."git-credentials".path;
+
           # Extra config from the sops-held git-credentials file and an unmanaged config.local.
           # useConfigOnly: outside a gitid-mapped directory git refuses to commit instead of
           # inventing work@mezcal as the author.

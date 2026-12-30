@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { startHostd } from "./hostd.mjs";
+import { commandArgv, startHostd } from "./hostd.mjs";
 
 const policy = {
   templates: [
@@ -47,6 +47,19 @@ const fakeRun = async (match, emit) => {
   emit("stderr", Buffer.from("note\n"));
   return 0;
 };
+
+describe("commandArgv", () => {
+  test("root commands go through run0 with the command's absolute path", () => {
+    const argv = commandArgv({ root: true, argv: ["sh", "-c", "true"] });
+    expect(argv.slice(0, 2)).toEqual(["run0", "--"]);
+    expect(argv[2]).toBe(Bun.which("sh"));
+    expect(argv.slice(3)).toEqual(["-c", "true"]);
+  });
+
+  test("non-root commands run as given", () => {
+    expect(commandArgv({ root: false, argv: ["sh", "-c", "true"] })).toEqual(["sh", "-c", "true"]);
+  });
+});
 
 describe("hostd + host-run", () => {
   test("approved request streams output and exit status", async () => {

@@ -18,6 +18,12 @@
       config = lib.mkIf config.my.gitid.enable {
         home.packages = [ gitid ];
 
+        # Profiles and the generated git includes, read by git in the sandboxed omp.
+        my.omp.sandbox.extraRoDirs = [
+          "$HOME/.config/gitid"
+          "$HOME/.local/share/gitid"
+        ];
+
         programs.fish.interactiveShellInit = ''
           ${lib.getExe gitid} hook fish | source
           ${lib.getExe gitid} completions fish | source

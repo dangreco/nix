@@ -33,9 +33,11 @@ setup() {
 #!/usr/bin/env bash
 {
   echo "cwd=$(pwd -P)"
+  echo "pwd_env=$PWD"
   for a in "$@"; do echo "arg=$a"; done
   for v in OMP_JAIL_RUN OMP_JAIL_HERDR_SOCKET OMP_JAIL_1PASSWORD_SOCKET OMP_JAIL_GH_CONFIG \
-    OMP_JAIL_GIT_CREDENTIALS OMP_JAIL_DBUS_ADDRESS OMP_JAIL_HOSTD_SOCKET; do
+    OMP_JAIL_GIT_CREDENTIALS OMP_JAIL_DBUS_ADDRESS OMP_JAIL_HOSTD_SOCKET OMP_JAIL_SSH_DIR \
+    OPT_PRESENT OPT_ABSENT; do
     echo "$v=${!v-}"
   done
   echo "KITTY=${KITTY_WINDOW_ID+set}"
@@ -43,7 +45,8 @@ setup() {
   if [ -f "$RECORD.hostd" ]; then echo "hostd_pid=$(cat "$RECORD.hostd")"; fi
 } >"$RECORD"
 if [ -n "${FAKE_SLEEP-}" ]; then sleep "$FAKE_SLEEP"; fi
-if [ -d "${OMP_JAIL_RUN-}" ]; then echo "run_at_end=yes" >>"$RECORD"; fi
+  if [ -d "${OMP_JAIL_RUN-}" ]; then echo "run_at_end=yes" >>"$RECORD"; fi
+  if [ -f "${OMP_JAIL_RUN-}/ssh_config" ]; then echo "ssh_config=$(cat "$OMP_JAIL_RUN/ssh_config")" >>"$RECORD"; fi
 exit "${FAKE_STATUS:-0}"
 EOF
   cat >"$T/fakes/hostd" <<'EOF'
@@ -57,7 +60,7 @@ EOF
   chmod +x "$T/fakes/"*
 
   export OMP_FRONT_NAME=omp OMP_FRONT_JAIL="$T/fakes/jail" OMP_FRONT_REAL="$T/fakes/real"
-  export OMP_FRONT_HOME_DIRS="" OMP_FRONT_HOME_FILES="" OMP_FRONT_BRIDGES=""
+  export OMP_FRONT_HOME_DIRS="" OMP_FRONT_HOME_FILES="" OMP_FRONT_OPTIONAL_FILES="" OMP_FRONT_BRIDGES=""
   export OMP_FRONT_HOSTD="$T/fakes/hostd" OMP_FRONT_DBUS_PROXY=/nonexistent
   export OMP_FRONT_GIT_CREDENTIALS="" OMP_FRONT_FORWARD_VARS="" OMP_FRONT_SCRATCH_ROOT="$T/tmp"
   mkdir -p "$T/proj"
@@ -99,6 +102,7 @@ test_space_and_symlink_dir() {
   run_front "$T/link" a "b c"
   assert_eq "$status" 0
   assert_eq "$(rec "$RECORD" cwd)" "$T/my proj"
+  assert_eq "$(rec "$RECORD" pwd_env)" "$T/my proj" "PWD is the physical directory"
   assert_eq "$(grep -c '^arg=' "$RECORD")" 2
   assert_eq "$(sed -n 's/^arg=//p' "$RECORD" | sed -n 2p)" "b c"
 }
@@ -128,7 +132,7 @@ test_ensures_paths() {
 
 test_stale_bridges_fall_back() {
   export HERDR_SOCKET_PATH=/nonexistent
-  OMP_FRONT_BRIDGES="herdr onepassword gh gitcredentials"
+  OMP_FRONT_BRIDGES="herdr onepassword gh gitcredentials ssh"
   OMP_FRONT_GIT_CREDENTIALS=/nonexistent
   run_front "$T/proj"
   assert_eq "$status" 0
@@ -138,19 +142,62 @@ test_stale_bridges_fall_back() {
   assert_eq "$(rec "$RECORD" OMP_JAIL_1PASSWORD_SOCKET)" "$run/none"
   assert_eq "$(rec "$RECORD" OMP_JAIL_GH_CONFIG)" "$run/empty"
   assert_eq "$(rec "$RECORD" OMP_JAIL_GIT_CREDENTIALS)" "$run/none"
+  assert_eq "$(rec "$RECORD" OMP_JAIL_SSH_DIR)" "$run/empty"
   assert_eq "$(rec "$RECORD" OMP_JAIL_DBUS_ADDRESS)" "unix:path=$run/none"
   assert_eq "$(rec "$RECORD" OMP_JAIL_HOSTD_SOCKET)" "$run/none"
 }
 
 test_present_bridges_resolve() {
-  mkdir -p "$HOME/.config/gh" "$T/creds"
+  mkdir -p "$HOME/.config/gh" "$HOME/.ssh" "$T/creds"
   echo x >"$T/creds/real"
   ln -s "$T/creds/real" "$T/creds/link"
-  OMP_FRONT_BRIDGES="gh gitcredentials"
+  OMP_FRONT_BRIDGES="gh gitcredentials ssh"
   OMP_FRONT_GIT_CREDENTIALS="$T/creds/link"
   run_front "$T/proj"
   assert_eq "$(rec "$RECORD" OMP_JAIL_GH_CONFIG)" "$HOME/.config/gh"
   assert_eq "$(rec "$RECORD" OMP_JAIL_GIT_CREDENTIALS)" "$T/creds/real"
+  assert_eq "$(rec "$RECORD" OMP_JAIL_SSH_DIR)" "$HOME/.ssh"
+}
+
+# ssh refuses a config file whose owner shows up as `nobody` in the jail's user
+# namespace (a store symlink): the front hands it a copy the user owns.
+test_ssh_config_copied() {
+  mkdir -p "$HOME/.ssh" "$T/store"
+  echo "Host lab" >"$T/store/ssh_config"
+  ln -s "$T/store/ssh_config" "$HOME/.ssh/config"
+  OMP_FRONT_BRIDGES="ssh"
+  run_front "$T/proj"
+  assert_eq "$(rec "$RECORD" ssh_config)" "Host lab"
+}
+
+test_ssh_config_absent_is_empty() {
+  OMP_FRONT_BRIDGES="ssh"
+  run_front "$T/proj"
+  assert_eq "$status" 0
+  grep -q '^ssh_config=$' "$RECORD" || fail "expected an empty ssh_config placeholder"
+}
+
+test_bridges_off_ignore_present_paths() {
+  mkdir -p "$HOME/.config/gh" "$HOME/.ssh"
+  OMP_FRONT_BRIDGES=""
+  run_front "$T/proj"
+  local run
+  run=$(rec "$RECORD" OMP_JAIL_RUN)
+  assert_eq "$(rec "$RECORD" OMP_JAIL_GH_CONFIG)" "$run/empty"
+  assert_eq "$(rec "$RECORD" OMP_JAIL_SSH_DIR)" "$run/empty"
+}
+
+test_optional_files_resolve() {
+  mkdir -p "$HOME/.omp/agent"
+  echo x >"$HOME/.omp/agent/WATCHDOG.md"
+  OMP_FRONT_OPTIONAL_FILES=$'OPT_PRESENT\t.omp/agent/WATCHDOG.md\nOPT_ABSENT\t.omp/agent/TITLE_SYSTEM.md'
+  run_front "$T/proj"
+  assert_eq "$status" 0
+  local run
+  run=$(rec "$RECORD" OMP_JAIL_RUN)
+  assert_eq "$(rec "$RECORD" OPT_PRESENT)" "$HOME/.omp/agent/WATCHDOG.md"
+  assert_eq "$(rec "$RECORD" OPT_ABSENT)" "$run/none"
+  [ ! -e "$HOME/.omp/agent/TITLE_SYSTEM.md" ] || fail "optional file was created on the host"
 }
 
 test_forward_vars_defined() {

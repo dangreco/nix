@@ -19,6 +19,8 @@ die() {
 
 # --- launch directory -------------------------------------------------------
 here=$(pwd -P)
+# The jail's workspace is $PWD: make it the physical directory.
+cd "$here"
 home=$(cd "$HOME" && pwd -P)
 if [ "$here" = "$home" ] || [ "$here" = / ] || [[ $home == "$here"/* ]]; then
   die 2 "refusing to start the sandbox in $here; cd into a project, or use omp-host"
@@ -83,7 +85,7 @@ wait_socket() {
 
 none="$OMP_JAIL_RUN/none"
 empty="$OMP_JAIL_RUN/empty"
-export OMP_JAIL_HERDR_SOCKET="$none" OMP_JAIL_1PASSWORD_SOCKET="$none" OMP_JAIL_GH_CONFIG="$empty"
+export OMP_JAIL_HERDR_SOCKET="$none" OMP_JAIL_1PASSWORD_SOCKET="$none" OMP_JAIL_GH_CONFIG="$empty" OMP_JAIL_SSH_DIR="$empty"
 export OMP_JAIL_GIT_CREDENTIALS="$none" OMP_JAIL_DBUS_ADDRESS="unix:path=$none" OMP_JAIL_HOSTD_SOCKET="$none"
 
 if has_bridge herdr && [ -S "${HERDR_SOCKET_PATH-}" ]; then
@@ -99,6 +101,21 @@ fi
 if has_bridge gitcredentials && [ -f "${OMP_FRONT_GIT_CREDENTIALS-}" ]; then
   OMP_JAIL_GIT_CREDENTIALS=$(readlink -f "$OMP_FRONT_GIT_CREDENTIALS")
 fi
+if has_bridge ssh && [ -d "$HOME/.ssh" ]; then
+  OMP_JAIL_SSH_DIR="$HOME/.ssh"
+fi
+if has_bridge ssh; then
+  # ssh refuses a config whose owner shows up as `nobody` in the jail's user
+  # namespace (home-manager's store symlink); the jail's ssh wrapper reads this copy.
+  if [ -r "$HOME/.ssh/config" ]; then cat "$HOME/.ssh/config" >"$OMP_JAIL_RUN/ssh_config"; else : >"$OMP_JAIL_RUN/ssh_config"; fi
+fi
+
+# Protected only when present: VAR<TAB>path relative to $HOME, exported as the
+# path or as the placeholder (never created on the host).
+while IFS=$'\t' read -r var rel; do
+  [ -n "$var" ] || continue
+  if [ -e "$HOME/$rel" ]; then export "$var=$HOME/$rel"; else export "$var=$none"; fi
+done <<<"${OMP_FRONT_OPTIONAL_FILES-}"
 
 if has_bridge notifications && [ -n "${DBUS_SESSION_BUS_ADDRESS-}" ] && [ -x "${OMP_FRONT_DBUS_PROXY-}" ]; then
   "$OMP_FRONT_DBUS_PROXY" "$DBUS_SESSION_BUS_ADDRESS" "$OMP_JAIL_RUN/bus" \

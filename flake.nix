@@ -45,6 +45,11 @@
       url = "github:cjpais/Handy/v0.10.3";
       inputs.nixpkgs.follows = "nixpkgs";
     };
+    # Bubblewrap jail for the default `omp` launch (modules/development/ai/omp/sandbox.nix).
+    agent-sandbox = {
+      url = "github:archie-judd/agent-sandbox.nix";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
   };
 
   outputs = inputs: inputs.flake-parts.lib.mkFlake { inherit inputs; } (inputs.import-tree ./modules);

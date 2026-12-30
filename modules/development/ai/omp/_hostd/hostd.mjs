@@ -31,11 +31,19 @@ export function zenityConfirm(match, workspace) {
   });
 }
 
-// Default runner: run0 for root templates (desktop polkit agent: own session, no tty).
+// Root templates go through run0, which runs the command with root's PATH, so
+// the command is passed as the absolute path it has in ours.
+export function commandArgv(match) {
+  if (!match.root) return match.argv;
+  const [cmd, ...args] = match.argv;
+  return ["run0", "--", Bun.which(cmd) ?? cmd, ...args];
+}
+
+// Default runner (run0 asks the desktop polkit agent: own session, no tty).
 export function spawnRun(workspace) {
   return (match, emit) =>
     new Promise((resolve) => {
-      const argv = match.root ? ["run0", "--", ...match.argv] : match.argv;
+      const argv = commandArgv(match);
       const p = spawn(argv[0], argv.slice(1), {
         cwd: workspace,
         stdio: ["ignore", "pipe", "pipe"],
