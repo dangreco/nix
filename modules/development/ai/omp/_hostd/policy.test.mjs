@@ -10,18 +10,21 @@ const policy = {
     {
       name: "nixos-rebuild-root",
       root: true,
+      exe: "/sys/bin/nixos-rebuild",
       argv: [{ lit: "nixos-rebuild" }, { oneOf: ["switch", "boot", "test"] }, { lit: "--flake" }, { flakeRef: true }],
       rest: false,
     },
     {
       name: "nixos-rebuild-build",
       root: false,
+      exe: "/sys/bin/nixos-rebuild",
       argv: [{ lit: "nixos-rebuild" }, { lit: "build" }, { lit: "--flake" }, { flakeRef: true }],
       rest: false,
     },
     {
       name: "flatpak-run",
       root: false,
+      exe: "/sys/bin/flatpak",
       argv: [{ lit: "flatpak" }, { lit: "run" }, { oneOf: ["com.orcaslicer.OrcaSlicer", "org.freecad.FreeCAD"] }],
       rest: true,
     },
@@ -46,6 +49,7 @@ describe("matchRequest", () => {
     expect(m.name).toBe("nixos-rebuild-root");
     expect(m.root).toBe(true);
     expect(m.argv).toEqual(["nixos-rebuild", "switch", "--flake", `${ws}#mezcal`]);
+    expect(m.exe).toBe("/sys/bin/nixos-rebuild");
   });
 
   test("build of a flake in a workspace subdirectory is not root", () => {

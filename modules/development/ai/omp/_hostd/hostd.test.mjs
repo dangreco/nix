@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { commandArgv, startHostd } from "./hostd.mjs";
+import { commandArgv, dialogArgs, startHostd } from "./hostd.mjs";
 
 const policy = {
   templates: [
@@ -48,16 +48,53 @@ const fakeRun = async (match, emit) => {
   return 0;
 };
 
+// The executable comes from the policy, never from a PATH lookup: the user's PATH
+// may hold workspace directories (.venv/bin, node_modules/.bin) the jail writes.
 describe("commandArgv", () => {
-  test("root commands go through run0 with the command's absolute path", () => {
-    const argv = commandArgv({ root: true, argv: ["sh", "-c", "true"] });
-    expect(argv.slice(0, 2)).toEqual(["run0", "--"]);
-    expect(argv[2]).toBe(Bun.which("sh"));
-    expect(argv.slice(3)).toEqual(["-c", "true"]);
+  test("root commands run the policy's executable through the policy's run0", () => {
+    const argv = commandArgv(
+      { root: true, exe: "/sys/bin/nixos-rebuild", argv: ["nixos-rebuild", "switch"] },
+      "/sys/bin/run0",
+    );
+    expect(argv).toEqual(["/sys/bin/run0", "--", "/sys/bin/nixos-rebuild", "switch"]);
   });
 
-  test("non-root commands run as given", () => {
-    expect(commandArgv({ root: false, argv: ["sh", "-c", "true"] })).toEqual(["sh", "-c", "true"]);
+  test("non-root commands run the policy's executable", () => {
+    expect(commandArgv({ root: false, exe: "/sys/bin/flatpak", argv: ["flatpak", "run", "x"] }, "/r")).toEqual([
+      "/sys/bin/flatpak",
+      "run",
+      "x",
+    ]);
+  });
+});
+
+describe("dialogArgs", () => {
+  const text = (args) => args[args.indexOf("--text") + 1];
+
+  test("No is the default answer", () => {
+    expect(dialogArgs({ root: false, exe: "/b/flatpak", argv: ["flatpak", "run", "x"] }, "/ws")).toContain(
+      "--default-cancel",
+    );
+  });
+
+  test("shows the executable that will run and the workspace", () => {
+    const t = text(dialogArgs({ root: true, exe: "/b/nixos-rebuild", argv: ["nixos-rebuild", "build"] }, "/ws"));
+    expect(t).toContain("/b/nixos-rebuild build");
+    expect(t).toContain("Workspace: /ws");
+    expect(t.startsWith("As root")).toBe(true);
+  });
+
+  test("control and direction-override characters in arguments are shown escaped", () => {
+    const t = text(
+      dialogArgs(
+        { root: false, exe: "/b/flatpak", argv: ["flatpak", "run", "x", "a\n\nWorkspace: /home", "b\u202ec"] },
+        "/ws",
+      ),
+    );
+    expect(t.split("\n").filter((l) => l.startsWith("Workspace:"))).toEqual(["Workspace: /ws"]);
+    expect(t).not.toContain("\u202e");
+    expect(t).toContain("\\n");
+    expect(t).toContain("\\u202e");
   });
 });
 

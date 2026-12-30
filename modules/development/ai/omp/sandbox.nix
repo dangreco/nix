@@ -180,12 +180,17 @@
         }
       );
 
+      # Executables are the system's own (root-owned) paths: never a PATH lookup,
+      # since the user's PATH may hold workspace directories the jail can write.
+      sysBin = "/run/current-system/sw/bin";
       policy = pkgs.writeText "omp-hostd-policy.json" (
         builtins.toJSON {
+          run0 = "${sysBin}/run0";
           templates = [
             {
               name = "nixos-rebuild-root";
               root = true;
+              exe = "${sysBin}/nixos-rebuild";
               argv = [
                 { lit = "nixos-rebuild"; }
                 {
@@ -203,6 +208,7 @@
             {
               name = "nixos-rebuild-build";
               root = false;
+              exe = "${sysBin}/nixos-rebuild";
               argv = [
                 { lit = "nixos-rebuild"; }
                 { lit = "build"; }
@@ -214,6 +220,7 @@
             {
               name = "flatpak-run";
               root = false;
+              exe = "${sysBin}/flatpak";
               argv = [
                 { lit = "flatpak"; }
                 { lit = "run"; }
@@ -225,14 +232,17 @@
         }
       );
 
-      # nixos-rebuild, flatpak and run0 come from the host PATH the front runs with.
+      # A fixed PATH (system paths only) for the helper and what it runs; the
+      # launching shell's PATH may hold workspace directories.
       hostd = pkgs.writeShellApplication {
         name = "omp-hostd";
-        runtimeInputs = [
-          pkgs.bun
-          pkgs.zenity
-        ];
         text = ''
+          export PATH=${
+            lib.makeBinPath [
+              pkgs.bun
+              pkgs.zenity
+            ]
+          }:/run/wrappers/bin:${sysBin}
           exec bun ${./_hostd}/hostd.mjs --policy ${policy} "$@"
         '';
       };
@@ -254,7 +264,9 @@
 
       # Entry inside the jail: drops forwarded variables that came through empty
       # and bridge variables that point at a placeholder, then runs the target.
-      clearable = forwardVars ++ lib.attrNames bridgeEnv;
+      # Not GIT_CONFIG_*: unsetting one value of the set makes git refuse to run,
+      # while including the empty placeholder file is harmless.
+      clearable = forwardVars ++ lib.filter (v: !lib.hasPrefix "GIT_CONFIG_" v) (lib.attrNames bridgeEnv);
       mkEntry =
         name: target:
         pkgs.writeShellScriptBin name ''

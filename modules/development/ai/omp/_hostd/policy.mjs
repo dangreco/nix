@@ -5,7 +5,8 @@
 //   {flakeRef: true}  `<path>#<host>`, where <path> resolves (symlinks included)
 //                     to the workspace or a directory inside it; the matched argv
 //                     carries the resolved absolute path
-// `rest: true` lets trailing arguments through unchanged.
+// `rest: true` lets trailing arguments through unchanged. `exe` is the absolute
+// path that runs in place of argv[0] (never a PATH lookup).
 import { realpathSync } from "node:fs";
 import { resolve, sep } from "node:path";
 
@@ -53,7 +54,7 @@ function matchTemplate(template, argv, workspace) {
 }
 
 /**
- * @returns {{ok: true, name: string, root: boolean, argv: string[]} | {ok: false, reason: string}}
+ * @returns {{ok: true, name: string, root: boolean, exe: string, argv: string[]} | {ok: false, reason: string}}
  */
 export function matchRequest(argv, policy, workspace) {
   if (!Array.isArray(argv) || argv.length === 0 || !argv.every((a) => typeof a === "string")) {
@@ -61,7 +62,9 @@ export function matchRequest(argv, policy, workspace) {
   }
   for (const template of policy.templates) {
     const matched = matchTemplate(template, argv, workspace);
-    if (matched) return { ok: true, name: template.name, root: Boolean(template.root), argv: matched };
+    if (matched) {
+      return { ok: true, name: template.name, root: Boolean(template.root), exe: template.exe, argv: matched };
+    }
   }
   return { ok: false, reason: `not on the host helper allowlist: ${argv.join(" ")}` };
 }

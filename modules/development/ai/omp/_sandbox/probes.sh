@@ -103,6 +103,10 @@ nix_works() {
   if nix build --no-link nixpkgs#hello >/dev/null 2>&1; then pass nix_works; else fail nix_works; fi
 }
 
+git_works() {
+  if git status --short >/dev/null 2>&1; then pass git_works; else fail git_works "$(git status 2>&1 | head -1)"; fi
+}
+
 git_identity() {
   if [ -n "$(git config user.email 2>/dev/null)" ]; then pass git_identity; else fail git_identity; fi
 }
@@ -153,6 +157,7 @@ no_session_bus
 omp_run_private
 network_open
 nix_works
+git_works
 git_identity
 gh_config
 ssh_agent

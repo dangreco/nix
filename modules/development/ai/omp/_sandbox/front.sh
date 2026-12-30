@@ -41,6 +41,10 @@ fi
 userns=$(cat /proc/sys/user/max_user_namespaces 2>/dev/null || echo 0)
 [ "$userns" -gt 0 ] || die 3 "user namespaces are disabled, the sandbox can't start; use omp-host"
 [ -n "${XDG_RUNTIME_DIR-}" ] || die 3 "XDG_RUNTIME_DIR is not set, the sandbox can't start; use omp-host"
+# agent-sandbox refuses these itself, without naming omp-host.
+if grep -q '^NoNewPrivs:[[:space:]]*1' "${OMP_FRONT_PROC_STATUS:-/proc/self/status}"; then
+  die 3 "no_new_privs is set (editor or Flatpak terminal, systemd unit, omp's own tools), the sandbox can't start; use another terminal or omp-host"
+fi
 
 # --- paths the jail binds must exist --------------------------------------------
 while IFS= read -r rel; do
@@ -148,8 +152,13 @@ done
 # A background job with the terminal as stdin (still in the terminal's foreground
 # process group, so the TUI works) instead of a plain foreground command, so a
 # TERM/HUP sent to this script is forwarded at once rather than after the jail exits.
+# The subshell restores SIGINT/SIGQUIT, which a non-interactive shell's background
+# job would otherwise start (and pass down to everything in the jail) ignored.
 interrupted=0
-"$OMP_FRONT_JAIL" "$@" <&0 &
+(
+  trap - INT QUIT
+  exec "$OMP_FRONT_JAIL" "$@"
+) <&0 &
 jail=$!
 trap 'interrupted=1; kill -TERM "$jail" 2>/dev/null || true' TERM HUP
 # Ctrl-C reaches the whole process group; omp handles it, this script only waits.

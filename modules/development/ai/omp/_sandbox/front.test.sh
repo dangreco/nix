@@ -41,6 +41,7 @@ setup() {
     echo "$v=${!v-}"
   done
   echo "KITTY=${KITTY_WINDOW_ID+set}"
+  echo "sigign=$(sed -n 's/^SigIgn:[[:space:]]*//p' /proc/self/status)"
   if [ -S "${OMP_JAIL_HOSTD_SOCKET-}" ]; then echo "hostd_socket=yes"; fi
   if [ -f "$RECORD.hostd" ]; then echo "hostd_pid=$(cat "$RECORD.hostd")"; fi
 } >"$RECORD"
@@ -63,6 +64,9 @@ EOF
   export OMP_FRONT_HOME_DIRS="" OMP_FRONT_HOME_FILES="" OMP_FRONT_OPTIONAL_FILES="" OMP_FRONT_BRIDGES=""
   export OMP_FRONT_HOSTD="$T/fakes/hostd" OMP_FRONT_DBUS_PROXY=/nonexistent
   export OMP_FRONT_GIT_CREDENTIALS="" OMP_FRONT_FORWARD_VARS="" OMP_FRONT_SCRATCH_ROOT="$T/tmp"
+  # The Nix build sandbox itself runs with no_new_privs; tests see a clean status.
+  printf 'NoNewPrivs:\t0\n' >"$T/status"
+  export OMP_FRONT_PROC_STATUS="$T/status"
   mkdir -p "$T/proj"
 }
 
@@ -256,6 +260,25 @@ test_concurrent_launches_isolated() {
   assert_eq "$(rec "$T/r1" run_at_end)" yes "first run dir survived until its jail ended"
   assert_eq "$(rec "$T/r2" run_at_end)" yes "second run dir survived until its jail ended"
   [ ! -e "$r1" ] && [ ! -e "$r2" ] || fail "run dirs left behind"
+}
+
+# Ctrl-C and Ctrl-\ must reach the jail: a background job of a non-interactive
+# shell would otherwise start (and pass down) SIGINT/SIGQUIT ignored.
+test_jail_signals_not_ignored() {
+  run_front "$T/proj"
+  local mask
+  mask=$(rec "$RECORD" sigign)
+  [ -n "$mask" ] || fail "no SigIgn recorded"
+  [ $((16#$mask & 6)) -eq 0 ] || fail "SIGINT/SIGQUIT ignored in the jail (SigIgn=$mask)"
+}
+
+test_preflight_no_new_privs() {
+  printf 'NoNewPrivs:\t1\n' >"$T/status"
+  run_front "$T/proj"
+  assert_eq "$status" 3
+  assert_contains "$err" "no_new_privs"
+  assert_contains "$err" "omp-host"
+  [ ! -e "$RECORD" ] || fail "jail ran"
 }
 
 test_preflight_missing_real() {

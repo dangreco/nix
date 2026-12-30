@@ -17,33 +17,45 @@ import { matchRequest } from "./policy.mjs";
 
 const MAX_REQUEST = 64 * 1024;
 
-const shellQuote = (s) => (/^[A-Za-z0-9_@%+=:,./-]+$/.test(s) ? s : `'${s.replaceAll("'", `'\\''`)}'`);
+// Control, format (bidi overrides, zero-width) and line/paragraph separators would
+// let an argument fake or hide parts of the dialog: shown as \n / \uXXXX escapes.
+const HIDDEN = /[\p{Cc}\p{Cf}\u2028\u2029]/gu;
+const escapeHidden = (s) =>
+  s.replace(HIDDEN, (c) => (c === "\n" ? "\\n" : `\\u${c.codePointAt(0).toString(16).padStart(4, "0")}`));
+const shellQuote = (s) =>
+  /^[A-Za-z0-9_@%+=:,./-]+$/.test(s) ? s : `'${escapeHidden(s).replaceAll("'", `'\\''`)}'`;
 
-// Default confirmation: a host desktop dialog showing the exact command and workspace.
+// The command exactly as it will run: the policy's executable, then the arguments.
+const displayArgv = (match) => [match.exe, ...match.argv.slice(1)];
+
+// The confirmation dialog: exact command and workspace, No as the default answer.
+export function dialogArgs(match, workspace) {
+  const text = `${match.root ? "As root: " : ""}${displayArgv(match).map(shellQuote).join(" ")}\n\nWorkspace: ${escapeHidden(workspace)}`;
+  return ["--question", "--default-cancel", "--title", "omp host helper", "--no-markup", "--text", text];
+}
+
+// Default confirmation: a host desktop dialog.
 export function zenityConfirm(match, workspace) {
-  const text = `${match.root ? "As root: " : ""}${match.argv.map(shellQuote).join(" ")}\n\nWorkspace: ${workspace}`;
   return new Promise((resolve) => {
-    const p = spawn("zenity", ["--question", "--title", "omp host helper", "--no-markup", "--text", text], {
-      stdio: "ignore",
-    });
+    const p = spawn("zenity", dialogArgs(match, workspace), { stdio: "ignore" });
     p.on("error", () => resolve(false));
     p.on("close", (code) => resolve(code === 0));
   });
 }
 
-// Root templates go through run0, which runs the command with root's PATH, so
-// the command is passed as the absolute path it has in ours.
-export function commandArgv(match) {
-  if (!match.root) return match.argv;
-  const [cmd, ...args] = match.argv;
-  return ["run0", "--", Bun.which(cmd) ?? cmd, ...args];
+// The policy's executable runs, never a PATH lookup: the user's PATH may hold
+// workspace directories (.venv/bin, node_modules/.bin) the jail can write. Root
+// templates go through the policy's run0.
+export function commandArgv(match, run0) {
+  const argv = displayArgv(match);
+  return match.root ? [run0, "--", ...argv] : argv;
 }
 
 // Default runner (run0 asks the desktop polkit agent: own session, no tty).
-export function spawnRun(workspace) {
+export function spawnRun(workspace, run0) {
   return (match, emit) =>
     new Promise((resolve) => {
-      const argv = commandArgv(match);
+      const argv = commandArgv(match, run0);
       const p = spawn(argv[0], argv.slice(1), {
         cwd: workspace,
         stdio: ["ignore", "pipe", "pipe"],
@@ -149,7 +161,7 @@ if (import.meta.main) {
     workspace: values.workspace,
     policy,
     confirm: zenityConfirm,
-    run: spawnRun(values.workspace),
+    run: spawnRun(values.workspace, policy.run0),
   });
   for (const sig of ["SIGTERM", "SIGINT", "SIGHUP"]) {
     process.on(sig, () => daemon.close().then(() => process.exit(0)));
