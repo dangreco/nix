@@ -28,6 +28,85 @@ Superpowers' brainstorm and SDD scratch) is ignored globally by the same
 `modules/development/worktrees` excludes file. Add your own rules as other files
 in `~/.omp/agent/rules/`.
 
+## Sandbox
+
+`omp` runs inside a bubblewrap jail built with
+[agent-sandbox.nix](https://github.com/archie-judd/agent-sandbox.nix) (`sandbox.nix`).
+`omp-host` runs the same upstream binary without it, for `omp update`, interactive
+logins, debugging the jail and work the jail can't do. The binary lives off PATH in
+`~/.local/share/omp/bin/omp`. Inside the jail it can't update itself, so updates come
+from `omp-host` (its own auto-update) and the daily `omp-update` user timer. If the
+jail can't start, `omp` exits and names `omp-host`. It never falls back to running
+unsandboxed. Turn the jail off per user with `my.omp.sandbox.enable = false`.
+
+**Launch directory:**
+- `$HOME`, `/` and the directories above `$HOME` are refused.
+- `/tmp` gets a fresh `/tmp/omp-scratch.*`.
+- Anywhere else becomes the read-write workspace.
+
+When the launch directory isn't a git work tree, hooks of repositories under it are
+writable (warned at launch).
+
+**Protected:**
+- `$HOME` is replaced by a private, empty home. Only declared paths are visible.
+  Secrets (`/run/secrets`, the sops age key), `~/.gnupg`, other projects, browser
+  data and the raw D-Bus session bus are not.
+- `~/.omp` is shared with the host: sessions, memory, history, caches.
+- Read-only inside the jail:
+  - omp's configuration: `config.yml`, `models.yml`, `mcp.json`, `*.local.yml`,
+    `AGENTS.md`, `RULES.md`, `SYSTEM.md`, the `extensions/`, `hooks/`, `rules/` and
+    `skills/` directories, etc. (see `sandbox.nix`)
+  - the workspace repository's `.git/hooks` and `.git/config`
+- Missing protected files are created empty first, so the jail can't create them.
+- Changing settings from inside the jail lasts only for that session. Make lasting
+  changes in Nix, in `*.local.yml` (then run `omp-sync-config` on the host) or with
+  `omp-host`.
+- `~/.omp/run` is not shared, so services started from a jailed session run in the
+  jail's own omp daemon and end with it.
+
+**Accepted holes**, each switchable under `my.omp.sandbox`:
+
+| Hole | Option |
+|---|---|
+| The agent can drive herdr (open panes = run commands on the host) | `bridges.herdr` |
+| Any SSH key 1Password exposes can be used, each use behind 1Password's prompt | `bridges.onepassword` |
+| `~/.config/gh` (or gitid's `GH_CONFIG_DIR`) token is readable | `bridges.gh` |
+| `~/.ssh`, private keys included until deleted, is readable | `bridges.ssh` |
+| Allowlisted host commands, root ones included, each confirmed on the host | `bridges.hostHelper` |
+| Every host-local TCP port, e.g. FreeCAD's MCP bridge (runs Python in host FreeCAD) | `allowedHostPorts` |
+| `work`'s git credentials file is readable | `gitCredentialsFile` |
+
+These are always on:
+- Open network, no traffic log.
+- The Nix daemon: the whole store is readable, and builds run outside the jail.
+- omp's `agent.db` OAuth tokens and `models.yml` keys are readable.
+- Code the host later runs that the jail can write: `~/.omp/natives`,
+  `~/.omp/puppeteer`, `~/.omp/update`, installed plugins, workspace files such as
+  `flake.nix`.
+- `SYSTEM_TEMPLATE.md`, `TITLE_SYSTEM.md`, `WATCHDOG.md`, `keybindings.yml` and
+  `secrets.yml` are protected only once they exist. An empty one would change
+  behaviour, so they are not created in advance.
+- The shared kernel.
+
+**Host commands from the jail:** `host-run <command…>` asks this launch's host helper
+to run an allowlisted command:
+- `nixos-rebuild switch|boot|test --flake <flake>#<host>` (through `run0`)
+- `nixos-rebuild build --flake <flake>#<host>`
+- `flatpak run <app> [args…]` for `hostHelper.flatpakApps`
+
+`<flake>` must resolve inside the workspace. Every request opens a confirmation
+dialog on the host desktop, and `run0` asks polkit as well. Exit status is the
+command's own; 126 means refused or declined, 125 means no helper.
+
+**Debugging:**
+- `omp-jail-shell [bash args]` is bash in the same jail.
+- `omp-jail-shell modules/development/ai/omp/_sandbox/probes.sh` runs the acceptance
+  probes from a checkout of this repository.
+- Each launch writes `~/.local/state/agent-sandbox/<time>-<pid>-omp-jail/launch.log`
+  and `bwrap.args` (the binds).
+- agent-sandbox refuses to start from a process with `no_new_privs` set (some
+  editor terminals, Flatpak, systemd units).
+
 ## Local customization without Nix edits
 
 Every enabled OMP user gets `omp-sync-config`. Keep customizations in these
