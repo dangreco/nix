@@ -11,6 +11,8 @@ in
       # NixOS-level secrets. The user's own age key lets Home Manager decrypt.
       # secrets/networks.yaml is shared by all users and hosts; only hosts and
       # the master key can decrypt it (NetworkManager runs as root).
+      # secrets/hosts/<host>.yaml holds that host's own profiles (VPN keys), so
+      # only the master key and that host can decrypt it.
       hostAges = lib.mapAttrsToList (_: h: h.age) keys.hosts;
       sopsConfig = pkgs.writeText "sops.yaml" (
         builtins.toJSON {
@@ -32,7 +34,18 @@ in
                   }
                 ];
               }
-            ];
+            ]
+            ++ lib.mapAttrsToList (host: h: {
+              path_regex = "secrets/hosts/${host}\\.yaml$";
+              key_groups = [
+                {
+                  age = [
+                    keys.master
+                    h.age
+                  ];
+                }
+              ];
+            }) keys.hosts;
         }
       );
     in
@@ -50,7 +63,7 @@ in
               export SOPS_AGE_SSH_PRIVATE_KEY_CMD='op read "${keys.masterOpRef}"'
               install -m 0644 ${sopsConfig} .sops.yaml
               shopt -s nullglob
-              for f in secrets/users/*.yaml secrets/networks.yaml; do sops updatekeys --yes "$f"; done
+              for f in secrets/users/*.yaml secrets/networks.yaml secrets/hosts/*.yaml; do sops updatekeys --yes "$f"; done
             '';
           }
         );
