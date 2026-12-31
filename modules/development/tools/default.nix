@@ -35,8 +35,8 @@ _: {
             enable = true;
             # fd honours .gitignore and is much faster than the default find.
             defaultCommand = "fd --type f --hidden --exclude .git";
-            fileWidgetCommand = "fd --type f --hidden --exclude .git";
-            changeDirWidgetCommand = "fd --type d --hidden --exclude .git";
+            fileWidget.command = "fd --type f --hidden --exclude .git";
+            changeDirWidget.command = "fd --type d --hidden --exclude .git";
           };
 
           zoxide.enable = true;
