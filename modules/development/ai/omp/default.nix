@@ -18,6 +18,7 @@ _: {
           curl
           gnugrep
           gnused
+          openssl
         ];
         text = builtins.readFile ./_install.sh;
       };
