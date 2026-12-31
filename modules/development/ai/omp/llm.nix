@@ -12,8 +12,7 @@ _: {
     let
       cfg = config.my.omp.llm;
 
-      # One provider; each model names its wire: Claude on Messages, GPT on
-      # Responses, the rest on Chat Completions.
+      # One provider; Claude speaks the Messages wire.
       llmModel =
         api: id: name: contextWindow: maxTokens: input: thinking: extra:
         {
@@ -30,21 +29,11 @@ _: {
         }
         // extra;
       claude = llmModel "anthropic-messages";
-      gpt = llmModel "openai-responses";
-      chat = llmModel "openai-completions";
 
-      text = [ "text" ];
       vision = [
         "text"
         "image"
       ];
-      image = id: name: {
-        inherit id name;
-        api = "openai-images";
-        kind = "image";
-        reasoning = false;
-        input = vision;
-      };
       efforts = mode: efforts: { inherit mode efforts; };
       # Claude 5.x: adaptive thinking; summarized display returns the text.
       adaptive =
@@ -65,29 +54,9 @@ _: {
         "high"
         "xhigh"
       ];
-      gptEfforts = efforts "effort" [
-        "low"
-        "medium"
-        "high"
-        "xhigh"
-        "max"
-      ];
-      # Coding Plan aliases retain their configured wire limits; profiles.json
-      # distinguishes documented backend mappings from unresolved legacy aliases.
-      glmEfforts = efforts "effort" [
-        "low"
-        "high"
-        "max"
-      ];
-      # Coding-plan GLM pauses long mid-stream; omp only detects z.ai hosts itself.
-      glmCompat.compat.streamIdleTimeoutMs = 300000;
 
       # Upstream accounts behind the proxy, and which one serves a model id.
-      accounts = [
-        "anthropic"
-        "chatgpt"
-        "zai"
-      ];
+      accounts = [ "anthropic" ];
       # "llm/opus:high" -> "llm/opus"
       modelOf = selector: lib.head (lib.splitString ":" selector);
       accountOf =
@@ -95,11 +64,7 @@ _: {
         let
           id = lib.removePrefix "llm/" model;
         in
-        if lib.hasPrefix "glm-" id then
-          "zai"
-        else if lib.hasPrefix "gpt-" id || id == "codex-auto-review" then
-          "chatgpt"
-        else if
+        if
           lib.hasPrefix "claude-" id
           || builtins.elem id [
             "opus"
@@ -130,22 +95,17 @@ _: {
         sops.secrets.${cfg.apiKeySecret} = { };
 
         # All entries smoke-tested directly and through omp on 2026-11-21.
-        # Retirement-filtered catalog: 34 chat and 3 image models. Excludes announced
+        # Retirement-filtered catalog: 13 chat models. Excludes announced
         # shutdowns through 2027-02-19, not mere "not sooner than" lifecycle dates.
         # Sonnet 4.5 retires 2026-11-30:
         # https://platform.claude.com/docs/en/about-claude/model-deprecations
-        # GPT Image 1.5 / 2 API shutdowns: 2026-12-01 / 2027-02-10 (subscription
-        # backend dates may differ): https://developers.openai.com/api/docs/deprecations
         # Roles below stay conservative; premium models are selectable too.
         # Limits: https://github.com/router-for-me/models/blob/main/models.json
-        # capped by omp's catalog where smaller. GLM aliases retain the Coding Plan
-        # reasoning surface rather than their original upstream model's surface.
+        # capped by omp's catalog where smaller.
         # Advertised but unavailable (not selectable):
         # - 404/retired: claude-3-5-haiku-20241022, claude-3-7-sonnet-20250219,
         #   claude-opus-4-1-20250805, claude-opus-4-20250514, claude-sonnet-4-20250514.
         # - claude-fable-5-2: proxy's Claude Code 2.1.280 needs >= 2.1.290.
-        # - gpt-6-chat-thinking: unsupported by the ChatGPT/Codex account.
-        # - glm-5.3-flashx: subscription excludes it; glm-5.3-flashx-legal: no balance.
         my.omp.models.providers.llm = {
           baseUrl = "https://llm.dangre.co/v1";
           apiKey = config.sops.placeholder.${cfg.apiKeySecret};
@@ -178,49 +138,17 @@ _: {
             ]) { })
             (claude "haiku" "Claude Haiku" 1000000 128000 vision adaptive { })
             (claude "claude-haiku-4-5-20251001" "Claude Haiku 4.5" 200000 64000 vision legacyBudget { })
-            # ChatGPT Plus, including all verified premium and review models.
-            (gpt "gpt-6.2-astra" "GPT-6.2 Astra" 272000 128000 vision gptEfforts { })
-            (gpt "gpt-6.2-sol" "GPT-6.2 Sol" 500000 128000 vision gptEfforts { })
-            (gpt "gpt-6.1-sol" "GPT-6.1 Sol" 272000 128000 vision gptEfforts { })
-            (gpt "gpt-6.1-terra" "GPT-6.1 Terra" 500000 128000 vision gptEfforts { })
-            (gpt "gpt-6-astra" "GPT-6 Astra" 272000 128000 vision gptEfforts { })
-            (gpt "gpt-6-sol" "GPT-6 Sol" 272000 128000 vision gptEfforts { })
-            (gpt "gpt-6-luna" "GPT-6 Luna" 272000 128000 vision gptEfforts { })
-            (gpt "gpt-5.6-sol" "GPT-5.6 Sol" 372000 128000 vision gptEfforts { })
-            (gpt "gpt-5.6-terra" "GPT-5.6 Terra" 372000 128000 vision gptEfforts { })
-            (gpt "gpt-5.6-luna" "GPT-5.6 Luna" 372000 128000 vision gptEfforts { })
-            (gpt "codex-auto-review" "Codex Auto Review" 272000 128000 vision (efforts "effort" [
-              "low"
-              "medium"
-              "high"
-              "xhigh"
-            ]) { })
-            # Z.AI Coding Plan aliases.
-            (chat "glm-5.3" "GLM-5.3" 1000000 131072 text glmEfforts glmCompat)
-            (chat "glm-5.3-flash" "GLM-5.3 Flash" 1000000 131072 vision glmEfforts glmCompat)
-            (chat "glm-5.2" "GLM-5.2" 1000000 131072 text glmEfforts glmCompat)
-            (chat "glm-5.1" "GLM-5.1" 200000 131072 text glmEfforts glmCompat)
-            (chat "glm-5-turbo" "GLM-5 Turbo" 200000 131072 text glmEfforts glmCompat)
-            (chat "glm-5" "GLM-5" 204800 131072 text glmEfforts glmCompat)
-            (chat "glm-4.7" "GLM-4.7" 204800 131072 text glmEfforts glmCompat)
-            (chat "glm-4.6" "GLM-4.6" 204800 131072 text glmEfforts glmCompat)
-            (chat "glm-4.5" "GLM-4.5" 131072 98304 text glmEfforts glmCompat)
-            (chat "glm-4.5-air" "GLM-4.5 Air" 131072 98304 text glmEfforts glmCompat)
-            # Image-only runners must not use Responses: the proxy requires Images.
-            (image "gpt-image-2.5" "GPT Image 2.5")
-            (image "gpt-image-2.5-flare" "GPT Image 2.5 Flare")
-            (image "gpt-image-2.5-sunburst" "GPT Image 2.5 Sunburst")
           ];
         };
 
         # Claude subscription carries the main work; Haiku handles small/background
-        # roles. The advisor is a different model family on purpose.
+        # roles.
         # mkDefault: a user may re-point a role.
         my.omp.settings.modelRoles = lib.mapAttrs (_: lib.mkDefault) {
           default = "llm/opus:high";
           slow = "llm/opus:xhigh";
           plan = "llm/opus:high";
-          advisor = "llm/gpt-6.1-sol:high";
+          advisor = "llm/opus:xhigh";
           task = "llm/sonnet:medium";
           smol = "llm/haiku:low";
           vision = "llm/sonnet:medium";
@@ -235,10 +163,11 @@ _: {
           fallbackOn = lib.mkDefault "any";
         };
 
-        # Every chat model crosses all three upstream accounts. Prefer the same
-        # policy tier, then stronger tiers, then weaker tiers when an account has
-        # no equivalent. Keep image support and prefer enough context; OMP owns
-        # runtime capacity checks, cooldowns and retry/fallback restoration.
+        # Every chat model crosses every other upstream account (none while the
+        # proxy serves only Anthropic). Prefer the same policy tier, then stronger
+        # tiers, then weaker tiers when an account has no equivalent. Keep image
+        # support and prefer enough context; OMP owns runtime capacity checks,
+        # cooldowns and retry/fallback restoration.
         my.omp.settings.retry.fallbackChains =
           let
             profiles = (builtins.fromJSON (builtins.readFile ./_router/profiles.json)).models;
