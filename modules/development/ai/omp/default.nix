@@ -13,12 +13,14 @@ _: {
     let
       install = pkgs.writeShellApplication {
         name = "omp-install";
+        # openssl: the upstream installer verifies the release manifest's signature.
         runtimeInputs = with pkgs; [
           bash
           coreutils
           curl
           gnugrep
           gnused
+          openssl
         ];
         text = builtins.readFile ./_install.sh;
       };
@@ -28,37 +30,45 @@ _: {
     {
       options.my.omp.enable = lib.mkEnableOption "upstream omp installs";
 
-      # One service per opted-in user. Installs only when missing.
+      # One install service per opted-in user. Installs only when missing.
       config = lib.mkIf config.my.omp.enable {
         systemd.services = lib.listToAttrs (
-          map (
+          lib.concatMap (
             name:
             let
               home = config.users.users.${name}.home;
             in
-            lib.nameValuePair "omp-install-${name}" {
-              description = "Install upstream omp for ${name} if missing";
-              wantedBy = [ "multi-user.target" ];
-              wants = [ "network-online.target" ];
-              after = [ "network-online.target" ];
-              unitConfig = {
-                RequiresMountsFor = "${home}/.local/share/omp";
-                ConditionPathExists = "!${home}/.local/share/omp/bin/omp";
-                StartLimitIntervalSec = 0;
-              };
-              serviceConfig = {
-                Type = "oneshot";
-                User = name;
-                ExecStart = lib.getExe install;
-                RemainAfterExit = true;
-                Restart = "on-failure";
-                RestartSec = "30s";
-                TimeoutStartSec = "10m";
-                NoNewPrivileges = true;
-                PrivateTmp = true;
-                SyslogIdentifier = "omp-install-${name}";
-              };
-            }
+            [
+              # Home Manager activation (ompBinaryMigrate) writes into
+              # ~/.local/share/omp; wait for its persistence mount, or a first switch
+              # writes under the mount point and the mount then hides the binary.
+              (lib.nameValuePair "home-manager-${name}" {
+                unitConfig.RequiresMountsFor = [ "${home}/.local/share/omp" ];
+              })
+              (lib.nameValuePair "omp-install-${name}" {
+                description = "Install upstream omp for ${name} if missing";
+                wantedBy = [ "multi-user.target" ];
+                wants = [ "network-online.target" ];
+                after = [ "network-online.target" ];
+                unitConfig = {
+                  RequiresMountsFor = "${home}/.local/share/omp";
+                  ConditionPathExists = "!${home}/.local/share/omp/bin/omp";
+                  StartLimitIntervalSec = 0;
+                };
+                serviceConfig = {
+                  Type = "oneshot";
+                  User = name;
+                  ExecStart = lib.getExe install;
+                  RemainAfterExit = true;
+                  Restart = "on-failure";
+                  RestartSec = "30s";
+                  TimeoutStartSec = "10m";
+                  NoNewPrivileges = true;
+                  PrivateTmp = true;
+                  SyslogIdentifier = "omp-install-${name}";
+                };
+              })
+            ]
           ) users
         );
       };
