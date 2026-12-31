@@ -2,14 +2,14 @@
   description = "dangreco NixOS + Home Manager (dendritic)";
 
   inputs = {
-    nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.05";
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
     flake-parts = {
       url = "github:hercules-ci/flake-parts";
       inputs.nixpkgs-lib.follows = "nixpkgs";
     };
     import-tree.url = "github:denful/import-tree";
     home-manager = {
-      url = "github:nix-community/home-manager/release-26.05";
+      url = "github:nix-community/home-manager/release-26.11";
       inputs.nixpkgs.follows = "nixpkgs";
     };
     disko = {
@@ -41,9 +41,14 @@
       url = "github:nix-community/nix-index-database";
       inputs.nixpkgs.follows = "nixpkgs";
     };
+    # Systems list for inputs that take one. Handy's bun2nix (2.0.8) defaults to
+    # nix-systems/default, and evaluating its overlay forces every system's
+    # formatter; on nixpkgs 26.11 that aborts on x86_64-darwin (dropped).
+    systems.url = "github:nix-systems/x86_64-linux";
     handy = {
       url = "github:cjpais/Handy/v0.10.3";
       inputs.nixpkgs.follows = "nixpkgs";
+      inputs.bun2nix.inputs.systems.follows = "systems";
     };
   };
 

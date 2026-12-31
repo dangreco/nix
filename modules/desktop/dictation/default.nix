@@ -12,6 +12,9 @@ let
         lockFile = ./_handy/Cargo.lock;
         allowBuiltinFetchGit = true;
       };
+      # Since 26.11, cargoSetupHook makes libsqlite3-sys link the system SQLite
+      # (LIBSQLITE3_SYS_USE_PKG_CONFIG=1) instead of rusqlite's bundled copy.
+      buildInputs = old.buildInputs ++ [ pkgs.sqlite ];
     });
   modelFile = "parakeet-unified-en-0.6b-Q8_0.gguf";
   modelId = "handy-computer/parakeet-unified-en-0.6b-gguf/${modelFile}";
