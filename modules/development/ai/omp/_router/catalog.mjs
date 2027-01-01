@@ -130,7 +130,7 @@ const efforts = new Set(["off", "minimal", "low", "medium", "high", "xhigh", "ma
 const preferredEffort = { genius: "high", smart: "high", average: "medium", dumb: "low" };
 
 // Proxy-side aliases for the newest Claude models.
-const claudeAliases = new Set(["opus", "sonnet", "haiku"]);
+const claudeAliases = new Set(["fable", "opus", "sonnet", "haiku"]);
 
 // Accounts behind the shared CLIProxyAPI provider. Unknown llm ids share one
 // account of their own; every other provider is its own account.
