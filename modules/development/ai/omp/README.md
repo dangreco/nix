@@ -121,7 +121,7 @@ exclude: [llm/opus, llm/claude-opus-*]
 
 `priority` is most preferred first; a model takes the position of the first glob
 it matches, and unmatched models rank after all matched ones, equally. The proxy
-aliases `opus`, `sonnet` and `haiku` do not match `llm/claude-*`; list them by name.
+aliases `fable`, `opus`, `sonnet` and `haiku` do not match `llm/claude-*`; list them by name.
 
 - **Task routing:** capability still comes first. The judge picks the task tier
   and the tier fallback as usual. Within that tier, only the earliest priority
@@ -306,7 +306,7 @@ input tokens even though Decisions generates zero output tokens.
 
 ## Capability and benchmark evidence
 
-Research snapshot: **2026-11-21**. `_router/profiles.json` contains all 13 chat-model
+Research snapshot: **2026-11-21** (`fable`: 2027-01-01). `_router/profiles.json` contains all 14 chat-model
 profiles, exact numeric observations, units, run/setup notes, source URLs and
 benchmark definitions. It is a checked-in snapshot, not a live benchmark scraper.
 Model membership is dynamic; researched evidence and policy tiers are maintained
@@ -330,6 +330,7 @@ Proxy caveats:
 
 | Model ID | Tier | Evidence note |
 |---|---|---|
+| `fable` | genius | 10 sourced observations |
 | `claude-fable-5` | genius | 7 sourced observations |
 | `claude-fable-5-1` | genius | 7 sourced observations |
 | `opus` | smart | 14 sourced observations |

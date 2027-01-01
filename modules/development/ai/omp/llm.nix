@@ -67,6 +67,7 @@ _: {
         if
           lib.hasPrefix "claude-" id
           || builtins.elem id [
+            "fable"
             "opus"
             "sonnet"
             "haiku"
@@ -95,7 +96,7 @@ _: {
         sops.secrets.${cfg.apiKeySecret} = { };
 
         # All entries smoke-tested directly and through omp on 2026-11-21.
-        # Retirement-filtered catalog: 13 chat models. Excludes announced
+        # Retirement-filtered catalog: 14 chat models. Excludes announced
         # shutdowns through 2027-02-19, not mere "not sooner than" lifecycle dates.
         # Sonnet 4.5 retires 2026-11-30:
         # https://platform.claude.com/docs/en/about-claude/model-deprecations
@@ -105,7 +106,6 @@ _: {
         # Advertised but unavailable (not selectable):
         # - 404/retired: claude-3-5-haiku-20241022, claude-3-7-sonnet-20250219,
         #   claude-opus-4-1-20250805, claude-opus-4-20250514, claude-sonnet-4-20250514.
-        # - claude-fable-5-2: proxy's Claude Code 2.1.280 needs >= 2.1.290.
         my.omp.models.providers.llm = {
           baseUrl = "https://llm.dangre.co/v1";
           apiKey = config.sops.placeholder.${cfg.apiKeySecret};
@@ -113,6 +113,8 @@ _: {
           auth = "apiKey";
           models = [
             # Anthropic subscription.
+            # Proxy alias for the newest Fable; resolved to claude-fable-5-2 on 2027-01-01.
+            (claude "fable" "Claude Fable" 1000000 128000 vision adaptive { })
             (claude "claude-fable-5" "Claude Fable 5" 1000000 128000 vision adaptive { })
             (claude "claude-fable-5-1" "Claude Fable 5.1" 1000000 128000 vision adaptive { })
             # Proxy aliases for the newest models; resolved to the 5.5 ids on 2026-12-21.
